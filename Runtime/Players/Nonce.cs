@@ -1,5 +1,3 @@
-using System;
-
 namespace Toaba
 {
     /// <summary>
@@ -16,7 +14,7 @@ namespace Toaba
         internal Nonce(string raw)
         {
             Raw = raw;
-            Hashed = BitConverter.ToString(Crypto.Sha256(raw)).Replace("-", "").ToLowerInvariant();
+            Hashed = Crypto.Hex(Crypto.Sha256(raw));
         }
 
         public static Nonce Create() => new Nonce(Crypto.RandomUrlSafe());

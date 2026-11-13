@@ -24,13 +24,7 @@ namespace Toaba.Tests
         {
             server = new TestServer();
             waits = new List<TimeSpan>();
-            api = new ApiClient("pk_test", server.Url, (wait, _) =>
-            {
-                waits.Add(wait);
-                var done = new AwaitableCompletionSource();
-                done.SetResult();
-                return done.Awaitable;
-            });
+            api = new ApiClient("pk_test", server.Url, Instant.Wait(waits));
         }
 
         [TearDown]

@@ -7,6 +7,11 @@
 - `Toaba.Clock.UtcOffset`, the UTC offset the game's days follow, and `NextReset` overloads that
   use it.
 
+- `Toaba.Content`: downloads the files of a bucket's tag to the device and keeps them up to date.
+  Files are checked against their SHA-256, downloads resume and run in parallel, sets share
+  files with the same bytes, and files no set uses are deleted. `GetUrl` gives a file's URL for
+  games in the browser, where content isn't downloaded.
+
 ## 0.1.0
 
 - Project Settings → Toaba (also **Tools → Toaba → Settings**) for the app ID and publishable key.

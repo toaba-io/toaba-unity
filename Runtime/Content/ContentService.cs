@@ -1,0 +1,54 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Toaba.Http;
+using UnityEngine;
+
+namespace Toaba
+{
+    /// <summary>The app's released content, downloaded to the device and kept up to date.</summary>
+    public sealed class ContentService
+    {
+        readonly string appId;
+        readonly ApiClient api;
+        readonly ContentStore store;
+        readonly Dictionary<string, ContentSet> sets = new Dictionary<string, ContentSet>();
+
+        internal ContentService(string appId, ApiClient api, string folder = null, Func<string, long?> freeSpace = null)
+        {
+            this.appId = appId;
+            this.api = api;
+            store = new ContentStore(
+                folder ?? Path.Combine(Application.persistentDataPath, "Toaba", "Content", appId),
+                freeSpace ?? Disk.FreeSpace);
+        }
+
+        /// <summary>The files of a bucket's tag, such as <c>Set("production", "main", "latest")</c>.</summary>
+        public ContentSet Set(string environment, string bucket, string tag)
+        {
+            var path = $"/v1/content/apps/{Uri.EscapeDataString(appId)}"
+                + $"/environments/{Escaped(environment, nameof(environment))}"
+                + $"/buckets/{Escaped(bucket, nameof(bucket))}"
+                + $"/tags/{Escaped(tag, nameof(tag))}";
+            if (!sets.TryGetValue(path, out var set))
+                sets[path] = set = new ContentSet(api, store, path);
+            return set;
+        }
+
+        /// <summary>
+        /// Removes from the device every set that <see cref="Set"/> hasn't opened since the game
+        /// started, keeping the files the opened sets use. Call it after opening the sets the game uses.
+        /// </summary>
+        public async Awaitable RemoveUnusedSetsAsync(CancellationToken cancellation = default)
+        {
+            ContentStore.RequireFiles();
+            var open = sets.Values.Select(set => set.Key).ToArray();
+            await store.InTurn(() => Task.Run(() => store.Evict(open)), cancellation);
+        }
+
+        static string Escaped(string value, string name) => Uri.EscapeDataString(ToabaClient.Required(value, name));
+    }
+}

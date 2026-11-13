@@ -17,16 +17,31 @@ namespace Toaba.Tests
             public string Method;
             public string Path;
             public string Query;
+
+            /// <summary>The path and query as sent, still percent-encoded.</summary>
+            public string Target;
             public Dictionary<string, string> Headers;
             public string Body;
         }
 
+        public sealed class Response
+        {
+            public int Status;
+            public byte[] Body = Array.Empty<byte>();
+            public (string Name, string Value)[] Headers = Array.Empty<(string, string)>();
+
+            public static Response Text(int status, string body, params (string Name, string Value)[] headers) =>
+                new Response { Status = status, Body = Encoding.UTF8.GetBytes(body), Headers = headers };
+        }
+
         readonly HttpListener listener = new HttpListener();
-        readonly Queue<(int Status, string Body, (string, string)[] Headers)> answers =
-            new Queue<(int, string, (string, string)[])>();
+        readonly Queue<Response> answers = new Queue<Response>();
         readonly List<Request> requests = new List<Request>();
 
         public string Url { get; }
+
+        /// <summary>When set, answers every request in place of the queued responses.</summary>
+        public Func<Request, Response> Respond;
 
         public TestServer()
         {
@@ -39,7 +54,7 @@ namespace Toaba.Tests
         public void Answer(int status, string body, params (string Name, string Value)[] headers)
         {
             lock (answers)
-                answers.Enqueue((status, body, headers));
+                answers.Enqueue(Response.Text(status, body, headers));
         }
 
         public IReadOnlyList<Request> Requests
@@ -68,28 +83,33 @@ namespace Toaba.Tests
                 }
 
                 var request = context.Request;
+                Request received;
                 using (var reader = new StreamReader(request.InputStream, Encoding.UTF8))
-                    lock (requests)
-                        requests.Add(new Request
-                        {
-                            Method = request.HttpMethod,
-                            Path = request.Url.AbsolutePath,
-                            Query = request.Url.Query,
-                            Headers = request.Headers.AllKeys.ToDictionary(
-                                name => name, name => request.Headers[name], StringComparer.OrdinalIgnoreCase),
-                            Body = reader.ReadToEnd(),
-                        });
+                    received = new Request
+                    {
+                        Method = request.HttpMethod,
+                        Path = request.Url.AbsolutePath,
+                        Query = request.Url.Query,
+                        Target = request.RawUrl,
+                        Headers = request.Headers.AllKeys.ToDictionary(
+                            name => name, name => request.Headers[name], StringComparer.OrdinalIgnoreCase),
+                        Body = reader.ReadToEnd(),
+                    };
+                lock (requests)
+                    requests.Add(received);
 
-                (int Status, string Body, (string Name, string Value)[] Headers) answer;
-                lock (answers)
-                    answer = answers.Dequeue();
+                Response answer;
+                if (Respond != null)
+                    answer = Respond(received);
+                else
+                    lock (answers)
+                        answer = answers.Dequeue();
                 var response = context.Response;
                 response.StatusCode = answer.Status;
                 foreach (var (name, value) in answer.Headers)
                     response.Headers[name] = value;
-                var bytes = Encoding.UTF8.GetBytes(answer.Body);
-                response.ContentLength64 = bytes.Length;
-                response.OutputStream.Write(bytes, 0, bytes.Length);
+                response.ContentLength64 = answer.Body.Length;
+                response.OutputStream.Write(answer.Body, 0, answer.Body.Length);
                 response.Close();
             }
         }

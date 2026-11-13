@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -19,6 +20,7 @@ namespace Toaba.Http
         const string ProductionUrl = "https://api.toaba.io";
         const int TimeoutSeconds = 30;
         const int RateLimitWaits = 2;
+        const int ErrorBytesMax = 64 * 1024;
         static readonly TimeSpan RateLimitWaitMax = TimeSpan.FromSeconds(10);
 
         readonly string baseUrl;
@@ -73,13 +75,16 @@ namespace Toaba.Http
             string path,
             object body = null,
             string accessToken = null,
-            CancellationToken cancellation = default)
+            CancellationToken cancellation = default,
+            string ifNoneMatch = null)
         {
             var json = body == null ? null : Encoding.UTF8.GetBytes(Json.Serialize(body));
             for (var waits = 0; ; waits++)
             {
                 cancellation.ThrowIfCancellationRequested();
                 using var web = Request(method, path, json, accessToken);
+                if (ifNoneMatch != null)
+                    web.SetRequestHeader("If-None-Match", ifNoneMatch);
                 var sent = realtime();
                 using (cancellation.Register(web.Abort))
                     await web.SendWebRequest();
@@ -89,10 +94,11 @@ namespace Toaba.Http
                     || web.result == UnityWebRequest.Result.DataProcessingError)
                     throw new ToabaException(ErrorCodes.NetworkError, $"Couldn't reach Toaba: {web.error}");
                 var status = (int)web.responseCode;
-                if (status >= 200 && status < 300)
-                    return new ApiResponse(status, web.downloadHandler.text, sent, realtime());
+                if (status >= 200 && status < 300 || status == 304 && ifNoneMatch != null)
+                    return new ApiResponse(
+                        status, web.downloadHandler.text, sent, realtime(), web.GetResponseHeader("ETag"));
 
-                var error = ReadError(web);
+                var error = ReadError(web, web.downloadHandler.text);
                 // A rate-limited request wasn't processed, so it's safe to send again.
                 if (status == 429 && error.RetryAfter <= RateLimitWaitMax && waits < RateLimitWaits)
                     await wait(error.RetryAfter.Value, cancellation);
@@ -108,6 +114,59 @@ namespace Toaba.Http
             string accessToken = null,
             CancellationToken cancellation = default) =>
             (await SendAsync(method, path, body, accessToken, cancellation)).Data<T>();
+
+        /// <summary>
+        /// Downloads <paramref name="path"/> onto the end of <paramref name="file"/>, asking only for the
+        /// bytes after those the file has. <paramref name="progress"/> gets the file's length as it
+        /// grows. A download that stops part-way keeps what arrived.
+        /// </summary>
+        public async Awaitable DownloadAsync(
+            string path, string file, Action<long> progress, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var offset = File.Exists(file) ? new FileInfo(file).Length : 0;
+            using var web = Request("GET", path, null, null, new DownloadHandlerFile(file, true));
+            // Unity's timeout is for the whole request, so a stalled download is timed here.
+            web.timeout = 0;
+            if (offset > 0)
+                web.SetRequestHeader("Range", $"bytes={offset}-");
+            var sending = web.SendWebRequest();
+            var received = 0UL;
+            var heard = realtime();
+            using (cancellation.Register(web.Abort))
+                while (!sending.isDone)
+                {
+                    await Awaitable.NextFrameAsync();
+                    if (web.downloadedBytes != received)
+                    {
+                        received = web.downloadedBytes;
+                        heard = realtime();
+                        progress(offset + (long)received);
+                    }
+                    else if (realtime() - heard > TimeoutSeconds)
+                        web.Abort();
+                }
+            web.downloadHandler.Dispose(); // closes the file
+
+            var status = (int)web.responseCode;
+            var expected = offset > 0 ? 206 : 200;
+            // Any other answer isn't the file's bytes, but it was written to the file.
+            var answer = status == 0 || status == expected ? null : CutEnd(file, offset);
+            cancellation.ThrowIfCancellationRequested();
+            if (status == expected && web.result == UnityWebRequest.Result.Success)
+                return;
+            if (status == expected && web.result == UnityWebRequest.Result.DataProcessingError)
+                throw new IOException($"Couldn't write {file}: {web.error}");
+            if (answer == null)
+                throw new ToabaException(ErrorCodes.NetworkError, $"Couldn't reach Toaba: {web.error}");
+            if (offset > 0 && (status == 200 || status == 416))
+            {
+                File.Delete(file);
+                throw new ToabaException(
+                    ErrorCodes.UnexpectedResponse, $"The download of {path} couldn't resume ({status}).", status);
+            }
+            throw ReadError(web, answer);
+        }
 
         public Awaitable WaitAsync(TimeSpan duration, CancellationToken cancellation) => wait(duration, cancellation);
 
@@ -126,15 +185,17 @@ namespace Toaba.Http
         }
 
         // UnityWebRequest because HttpClient doesn't work on WebGL.
-        UnityWebRequest Request(string method, string path, byte[] json, string accessToken)
+        UnityWebRequest Request(
+            string method, string path, byte[] json, string accessToken, DownloadHandler download = null)
         {
             var upload = json == null ? null : new UploadHandlerRaw(json);
-            var web = new UnityWebRequest(baseUrl + path, method, new DownloadHandlerBuffer(), upload);
+            var web = new UnityWebRequest(baseUrl + path, method, download ?? new DownloadHandlerBuffer(), upload);
             web.timeout = TimeoutSeconds;
             foreach (var header in headers)
                 web.SetRequestHeader(header.Key, header.Value);
             web.SetRequestHeader("apikey", apiKey);
-            web.SetRequestHeader("Accept", "application/json");
+            if (download == null)
+                web.SetRequestHeader("Accept", "application/json");
             if (json != null)
                 web.SetRequestHeader("Content-Type", "application/json");
             if (accessToken != null)
@@ -144,14 +205,14 @@ namespace Toaba.Http
 
         // {"error": code, "message": text, "errors": {field: [text]}}; content errors have only the code,
         // and framework errors are {"errors": {"detail": text}}.
-        static ToabaException ReadError(UnityWebRequest web)
+        static ToabaException ReadError(UnityWebRequest web, string text)
         {
             var status = (int)web.responseCode;
             TimeSpan? retryAfter = null;
             if (int.TryParse(web.GetResponseHeader("retry-after"), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds))
                 retryAfter = TimeSpan.FromSeconds(seconds);
 
-            var body = Json.TryParseObject(web.downloadHandler.text);
+            var body = Json.TryParseObject(text);
             var errors = body?["errors"] as JObject;
             var code = Text(body?["error"]) ?? (status == 429 ? ErrorCodes.RateLimited : ErrorCodes.UnexpectedResponse);
             var message = Text(body?["message"]) ?? Text(errors?["detail"]) ?? $"Toaba answered {status}: {code}";
@@ -168,6 +229,17 @@ namespace Toaba.Http
                 if (field.Value is JArray messages)
                     fields[field.Name] = messages.Select(Text).Where(message => message != null).ToArray();
             return fields;
+        }
+
+        // Removes what was written to the file after offset and returns the start of it as text.
+        static string CutEnd(string file, long offset)
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.ReadWrite);
+            stream.Position = offset;
+            var end = new byte[Math.Min(stream.Length - offset, ErrorBytesMax)];
+            var read = stream.Read(end, 0, end.Length);
+            stream.SetLength(offset);
+            return Encoding.UTF8.GetString(end, 0, read);
         }
 
         static string Text(JToken token) => token?.Type == JTokenType.String ? (string)token : null;
@@ -192,12 +264,15 @@ namespace Toaba.Http
 
         public double Received { get; }
 
-        public ApiResponse(int status, string body, double sent, double received)
+        public string ETag { get; }
+
+        public ApiResponse(int status, string body, double sent, double received, string etag)
         {
             Status = status;
             this.body = body;
             Sent = sent;
             Received = received;
+            ETag = etag;
         }
 
         public T Data<T>()

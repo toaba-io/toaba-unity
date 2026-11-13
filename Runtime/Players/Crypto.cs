@@ -21,6 +21,8 @@ namespace Toaba
             return sha256.ComputeHash(Encoding.UTF8.GetBytes(text));
         }
 
+        public static string Hex(byte[] bytes) => BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
+
         public static string Base64Url(byte[] bytes) =>
             Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }

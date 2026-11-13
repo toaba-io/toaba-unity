@@ -14,6 +14,7 @@ namespace Toaba
 
         readonly ApiClient api;
         StatusService status;
+        ContentService content;
 
         public string AppId { get; }
 
@@ -23,6 +24,8 @@ namespace Toaba
         public StatusService Status => status ??= new StatusService(AppId, api);
 
         public ClockService Clock => Status.Clock;
+
+        public ContentService Content => content ??= new ContentService(AppId, api);
 
         public ToabaClient(string appId, string publishableKey)
             : this(Required(appId, nameof(appId)), new ApiClient(Required(publishableKey, nameof(publishableKey))), null)
@@ -48,7 +51,7 @@ namespace Toaba
             return new ToabaClient(settings.AppId, settings.PublishableKey);
         }
 
-        static string Required(string value, string name) =>
+        internal static string Required(string value, string name) =>
             string.IsNullOrWhiteSpace(value) ? throw new ArgumentException($"{name} is required.", name) : value.Trim();
 
         // Statics survive entering Play Mode when domain reload is off.

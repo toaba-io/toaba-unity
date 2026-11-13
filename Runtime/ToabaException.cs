@@ -69,6 +69,18 @@ namespace Toaba
         /// <summary>The ID token was refused. Get a fresh one, with a new nonce, and try again.</summary>
         public const string InvalidIdToken = "invalid_id_token";
 
+        /// <summary>The content's environment, bucket, tag or file doesn't exist.</summary>
+        public const string NotFound = "not_found";
+
+        /// <summary>The device doesn't have room for the download.</summary>
+        public const string DiskFull = "disk_full";
+
+        /// <summary>A downloaded file doesn't match the manifest, even after downloading it again.</summary>
+        public const string HashMismatch = "hash_mismatch";
+
+        /// <summary>A file on the device couldn't be read or written.</summary>
+        public const string StorageError = "storage_error";
+
         // Handled by the SDK itself.
         internal const string InvalidAccessToken = "invalid_access_token";
         internal const string SessionBusy = "session_busy";

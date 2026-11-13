@@ -1,7 +1,8 @@
 # Toaba for Unity
 
 The Unity SDK for [Toaba](https://toaba.io), the PaaS for live games. It requires Unity 6 or
-later. The SDK currently handles player sign-in and server time; content delivery is planned.
+later. The SDK handles player sign-in, server time, and content downloads; Addressables support
+is planned.
 
 ## Install
 
@@ -84,6 +85,45 @@ Toaba.Status.UpdateRequiredChanged += required => updateScreen.SetActive(require
 `UpdateRequired` is true when `Application.version` is below `MinVersion`, compared number by
 number: 1.4 equals 1.4.0, and v1.4.0-beta reads as 1.4.0. `InMaintenance` and `UpdateRequired` are
 false until the first sync.
+
+## Content
+
+`Toaba.Content` downloads the files of a bucket's tag to the device and keeps them up to date.
+
+```csharp
+var content = Toaba.Content.Set("production", "main", "live");
+var update = await content.CheckAsync();
+if (update.DownloadCount > 0)
+    await content.DownloadAsync(new Progress<ContentProgress>(
+        progress => bar.value = (float)progress.BytesDone / progress.BytesTotal));
+if (content.TryGetLocalPath("characters/hero.bundle", out var path))
+    hero = AssetBundle.LoadFromFile(path);
+```
+
+- A file counts as downloaded once it matches its SHA-256. A download that stopped resumes where
+  it stopped, and paths with the same bytes share one file.
+- The set stays on the release it has until `DownloadAsync` completes, so `TryGetLocalPath` answers
+  from a whole release, offline too.
+- A failure throws a `ToabaException` whose code is `network_error`, `not_found`, `disk_full`,
+  `hash_mismatch`, or `storage_error`.
+- A download that moves the set to a new release deletes the files no set uses any more, and
+  `CleanAsync` does the same on request. A set that isn't opened for 150 days is removed.
+  `RemoveAsync` removes a set, and `Toaba.Content.RemoveUnusedSetsAsync` removes every set the game
+  hasn't opened since it started.
+
+> [!WARNING]
+> `DownloadAsync` with a `pathPrefix` fetches only the paths that start with it, but it still moves
+> the set to the tag's new release and deletes the old release's files that the new one doesn't
+> have. Files outside the prefix that changed in the new release are then missing until they are
+> downloaded too, so download every prefix the game loads from.
+
+In the browser, files are held in memory, so the download calls throw `NotSupportedException`
+there. Load a file from its URL instead. The URL redirects to the stored file, which never changes,
+so the browser caches it:
+
+```csharp
+var request = UnityWebRequestAssetBundle.GetAssetBundle(content.GetUrl("characters/hero.bundle"));
+```
 
 ## Development
 
