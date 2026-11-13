@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- `Toaba.Status.MinVersion` and `UpdateRequired`, with `UpdateRequiredChanged`: whether this
+  build is older than the minimum version set in the dashboard.
+- `Toaba.Clock.UtcOffset`, the UTC offset the game's days follow, and `NextReset` overloads that
+  use it.
+
 ## 0.1.0
 
 - Project Settings → Toaba (also **Tools → Toaba → Settings**) for the app ID and publishable key.

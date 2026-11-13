@@ -41,11 +41,13 @@ every 5 minutes while the game is in the foreground. Until it's synced, it retri
 
 ```csharp
 await Toaba.Clock.SyncAsync();
-var reset = Toaba.Clock.NextReset(TimeSpan.Zero, TimeSpan.Zero); // midnight UTC
+var reset = Toaba.Clock.NextReset(TimeSpan.Zero); // midnight in the game's time zone
 Debug.Log($"Next reset in {Toaba.Clock.Remaining(reset)}");
 if (Toaba.Clock.IsOpen(eventStart, eventEnd))
     ShowEvent();
 ```
+
+`NextReset` without an offset uses `UtcOffset`, the one set in the dashboard.
 
 ## Time and cheating
 
@@ -68,17 +70,20 @@ if (Toaba.Clock.TryGetUtcNow(out var now) && now >= nextDailyReward)
 A check in the game raises the bar, but a modified game can skip it. Check anything of real value
 on a server too.
 
-## Maintenance
+## Maintenance and updates
 
-Turn on maintenance for the app in the dashboard, and the game learns it with the clock's next
-sync. It's advice only: Toaba keeps answering sign-in and content requests, so the game decides
-what to show.
+Turn on maintenance or set a minimum game version in the dashboard, and the game learns it with
+the clock's next sync. Both are advice only: Toaba keeps answering sign-in and content requests,
+so the game decides what to show.
 
 ```csharp
 Toaba.Status.MaintenanceChanged += inMaintenance => maintenanceBanner.SetActive(inMaintenance);
+Toaba.Status.UpdateRequiredChanged += required => updateScreen.SetActive(required);
 ```
 
-`Toaba.Status.InMaintenance` is false until the first sync.
+`UpdateRequired` is true when `Application.version` is below `MinVersion`, compared number by
+number: 1.4 equals 1.4.0, and v1.4.0-beta reads as 1.4.0. `InMaintenance` and `UpdateRequired` are
+false until the first sync.
 
 ## Development
 

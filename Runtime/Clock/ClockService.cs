@@ -37,6 +37,9 @@ namespace Toaba
         /// <summary>How far the device clock was ahead of Toaba's at the last sync; null before it.</summary>
         public TimeSpan? DeviceSkew { get; private set; }
 
+        /// <summary>The UTC offset the game's days follow, set in the dashboard. Zero until the first sync.</summary>
+        public TimeSpan UtcOffset { get; internal set; }
+
         /// <summary>
         /// For display: Toaba's time, or the device clock before the first sync. For anything a
         /// player gains from, use <see cref="TryGetUtcNow"/>.
@@ -69,10 +72,16 @@ namespace Toaba
         }
 
         /// <summary>
-        /// Syncs the clock and <see cref="StatusService.InMaintenance"/>, joining the sync in flight,
-        /// if any. Cancelling stops waiting, not the sync.
+        /// Syncs the clock and the <see cref="StatusService"/>, joining the sync in flight, if any.
+        /// Cancelling stops waiting, not the sync.
         /// </summary>
         public Awaitable SyncAsync(CancellationToken cancellation = default) => status.SyncAsync(cancellation);
+
+        /// <summary>The next daily reset at <paramref name="timeOfDay"/> in <see cref="UtcOffset"/>. Throws until synced.</summary>
+        public DateTimeOffset NextReset(TimeSpan timeOfDay) => Next(null, timeOfDay, UtcOffset);
+
+        /// <summary>The next weekly reset on <paramref name="day"/> at <paramref name="timeOfDay"/> in <see cref="UtcOffset"/>. Throws until synced.</summary>
+        public DateTimeOffset NextReset(DayOfWeek day, TimeSpan timeOfDay) => Next(day, timeOfDay, UtcOffset);
 
         /// <summary>The next daily reset at <paramref name="timeOfDay"/> in <paramref name="utcOffset"/>. Throws until synced.</summary>
         public DateTimeOffset NextReset(TimeSpan timeOfDay, TimeSpan utcOffset) => Next(null, timeOfDay, utcOffset);

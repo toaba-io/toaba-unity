@@ -35,8 +35,17 @@ namespace Toaba
         /// <inheritdoc cref="ClockService.DeviceSkew"/>
         public static TimeSpan? DeviceSkew => Service.DeviceSkew;
 
+        /// <inheritdoc cref="ClockService.UtcOffset"/>
+        public static TimeSpan UtcOffset => Service.UtcOffset;
+
         /// <inheritdoc cref="ClockService.SyncAsync"/>
         public static Awaitable SyncAsync(CancellationToken cancellation = default) => Service.SyncAsync(cancellation);
+
+        /// <inheritdoc cref="ClockService.NextReset(TimeSpan)"/>
+        public static DateTimeOffset NextReset(TimeSpan timeOfDay) => Service.NextReset(timeOfDay);
+
+        /// <inheritdoc cref="ClockService.NextReset(DayOfWeek, TimeSpan)"/>
+        public static DateTimeOffset NextReset(DayOfWeek day, TimeSpan timeOfDay) => Service.NextReset(day, timeOfDay);
 
         /// <inheritdoc cref="ClockService.NextReset(TimeSpan, TimeSpan)"/>
         public static DateTimeOffset NextReset(TimeSpan timeOfDay, TimeSpan utcOffset) =>

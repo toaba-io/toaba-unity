@@ -27,31 +27,38 @@ namespace Toaba.Tests
             seconds = 1000;
             slow = false;
             device = new DateTimeOffset(2001, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            Launch(gameVersion: "1.3.0");
+        }
+
+        void Launch(string gameVersion)
+        {
             // While slow, each read of real time moves it 4 s, so a request takes 4 s.
             var api = new ApiClient("pk_test", server.Url, realtime: () => slow ? seconds += 4 : seconds);
-            status = new StatusService("app_1", api, () => device);
+            status = new StatusService("app_1", api, () => device, gameVersion);
             clock = status.Clock;
         }
 
         [TearDown]
         public void TearDown() => server.Dispose();
 
-        // maintenance: null leaves the field out.
-        void Answer(DateTimeOffset time, bool? maintenance = false) =>
+        // A null leaves the field out.
+        void Answer(DateTimeOffset time, bool? maintenance = false, string minVersion = null, int? utcOffsetMinutes = null) =>
             server.Answer(200, Json.Serialize(new
             {
                 Data = new
                 {
                     ServerTime = time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
                     Maintenance = maintenance,
+                    MinVersion = minVersion,
+                    UtcOffsetMinutes = utcOffsetMinutes,
                 },
             }));
 
         void Fail() => server.Answer(503, "{\"error\": \"unavailable\"}");
 
-        async Task SyncAt(DateTimeOffset time)
+        async Task SyncAt(DateTimeOffset time, bool? maintenance = false, string minVersion = null, int? utcOffsetMinutes = null)
         {
-            Answer(time);
+            Answer(time, maintenance, minVersion, utcOffsetMinutes);
             await clock.SyncAsync();
         }
 
@@ -154,35 +161,94 @@ namespace Toaba.Tests
         }
 
         [Test]
-        public async Task Maintenance_follows_each_sync_and_is_raised_on_change()
+        public async Task Each_sync_updates_the_status_and_raises_only_changes()
         {
-            var changes = new List<bool>();
-            status.MaintenanceChanged += changes.Add;
+            var maintenanceChanges = new List<bool>();
+            var updateChanges = new List<bool>();
+            status.MaintenanceChanged += maintenanceChanges.Add;
+            status.UpdateRequiredChanged += updateChanges.Add;
 
-            foreach (var maintenance in new bool?[] { false, true, true })
-            {
-                Answer(ServerTime, maintenance);
-                await clock.SyncAsync();
-            }
-            Answer(ServerTime, maintenance: null);
-            await clock.SyncAsync();
+            await SyncAt(ServerTime, maintenance: false);
+            await SyncAt(ServerTime, maintenance: true, minVersion: "1.4.0", utcOffsetMinutes: 120);
+            await SyncAt(ServerTime, maintenance: true, minVersion: "1.4", utcOffsetMinutes: 120);
+            Assert.That(status.MinVersion, Is.EqualTo("1.4"));
+
+            await SyncAt(ServerTime, maintenance: null);
 
             Assert.That(status.InMaintenance, Is.False);
-            Assert.That(changes, Is.EqualTo(new[] { true, false }));
+            Assert.That(status.MinVersion, Is.Null);
+            Assert.That(status.UpdateRequired, Is.False);
+            Assert.That(clock.UtcOffset, Is.EqualTo(TimeSpan.Zero));
+            Assert.That(maintenanceChanges, Is.EqualTo(new[] { true, false }));
+            Assert.That(updateChanges, Is.EqualTo(new[] { true, false }));
         }
 
         [Test]
-        public async Task A_failed_sync_keeps_the_time_and_maintenance()
+        public async Task A_failed_sync_keeps_the_last_values()
         {
-            Answer(ServerTime, maintenance: true);
-            await clock.SyncAsync();
+            await SyncAt(ServerTime, maintenance: true, minVersion: "9", utcOffsetMinutes: 60);
             seconds += 10;
 
             Fail();
             await Expect.Throws<ToabaException>(async () => await clock.SyncAsync());
 
             Assert.That(status.InMaintenance, Is.True);
+            Assert.That(status.UpdateRequired, Is.True);
+            Assert.That(clock.UtcOffset, Is.EqualTo(TimeSpan.FromHours(1)));
             Assert.That(clock.UtcNow, Is.EqualTo(ServerTime.AddSeconds(10)));
+        }
+
+        [TestCase("1.4", "1.4.0", false)]
+        [TestCase("1.3.9", "1.4.0", true)]
+        [TestCase("1.10", "1.9", false)]
+        [TestCase("1.4", "1.4.0.1", true)]
+        [TestCase("1.4.0-beta", "1.4.0", false)]
+        [TestCase("v1.3", "1.4", true)]
+        [TestCase("1.3", "V1.4", true)]
+        [TestCase("beta", "1.4.0", false)]
+        [TestCase("1.0", null, false)]
+        [TestCase("9." + Huge, "10", true)]
+        [TestCase("1.4", Huge, true)]
+        [TestCase("1." + Huge, "1.0" + Huge, false)]
+        public void Versions_compare_number_by_number(string version, string minimum, bool below) =>
+            Assert.That(GameVersion.IsBelow(version, minimum), Is.EqualTo(below));
+
+        const string Huge = "123456789012345678901234567890";
+
+        [Test]
+        public async Task A_synced_handler_sees_the_status_from_the_same_answer()
+        {
+            (DateTimeOffset, bool, string, bool) seen = default;
+            clock.Synced += () =>
+                seen = (clock.NextReset(TimeSpan.Zero), status.InMaintenance, status.MinVersion, status.UpdateRequired);
+
+            await SyncAt(ServerTime, maintenance: true, minVersion: "1.4.0", utcOffsetMinutes: 120);
+
+            Assert.That(seen, Is.EqualTo((At(2026, 11, 15, 0, TimeSpan.FromHours(2)), true, "1.4.0", true)));
+        }
+
+        [Test]
+        public async Task Huge_version_numbers_still_let_the_clock_sync()
+        {
+            Launch(gameVersion: Huge);
+            await SyncAt(ServerTime, minVersion: Huge + ".1");
+
+            Assert.That(clock.IsSynced, Is.True);
+            Assert.That(status.UpdateRequired, Is.True);
+        }
+
+        [Test]
+        public async Task Malformed_status_fields_read_as_defaults_and_the_clock_still_syncs()
+        {
+            server.Answer(200, "{\"data\": {\"server_time\": \"2026-11-13T23:30:00.000Z\", \"maintenance\": \"yes\", " +
+                               "\"min_version\": 4, \"utc_offset_minutes\": 1.5}}");
+            await clock.SyncAsync();
+
+            Assert.That(clock.TryGetUtcNow(out var now), Is.True);
+            Assert.That(now, Is.EqualTo(ServerTime));
+            Assert.That(status.InMaintenance, Is.False);
+            Assert.That(status.MinVersion, Is.Null);
+            Assert.That(clock.UtcOffset, Is.EqualTo(TimeSpan.Zero));
         }
 
         [Test]
@@ -190,8 +256,7 @@ namespace Toaba.Tests
         {
             await SyncAt(ServerTime);
             slow = true;
-            Answer(ServerTime.AddHours(1), maintenance: true);
-            await clock.SyncAsync();
+            await SyncAt(ServerTime.AddHours(1), maintenance: true);
             slow = false;
 
             Assert.That(status.InMaintenance, Is.True);
@@ -237,9 +302,12 @@ namespace Toaba.Tests
         [Test]
         public async Task Resets_fall_in_the_games_offset_across_midnight_and_weeks()
         {
-            await SyncAt(ServerTime);
+            await SyncAt(ServerTime, utcOffsetMinutes: 120);
             var plusTwo = TimeSpan.FromHours(2); // Saturday 01:30 there
             var minusFive = TimeSpan.FromHours(-5); // Friday 18:30 there
+
+            Assert.That(clock.NextReset(TimeSpan.Zero), Is.EqualTo(At(2026, 11, 15, 0, plusTwo)));
+            Assert.That(clock.NextReset(DayOfWeek.Monday, TimeSpan.Zero), Is.EqualTo(At(2026, 11, 16, 0, plusTwo)));
 
             Assert.That(clock.NextReset(TimeSpan.Zero, plusTwo), Is.EqualTo(At(2026, 11, 15, 0, plusTwo)));
             Assert.That(clock.NextReset(TimeSpan.FromHours(4), plusTwo), Is.EqualTo(At(2026, 11, 14, 4, plusTwo)));

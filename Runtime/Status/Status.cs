@@ -16,5 +16,18 @@ namespace Toaba
             add => Service.MaintenanceChanged += value;
             remove => Service.MaintenanceChanged -= value;
         }
+
+        /// <inheritdoc cref="StatusService.MinVersion"/>
+        public static string MinVersion => Service.MinVersion;
+
+        /// <inheritdoc cref="StatusService.UpdateRequired"/>
+        public static bool UpdateRequired => Service.UpdateRequired;
+
+        /// <inheritdoc cref="StatusService.UpdateRequiredChanged"/>
+        public static event Action<bool> UpdateRequiredChanged
+        {
+            add => Service.UpdateRequiredChanged += value;
+            remove => Service.UpdateRequiredChanged -= value;
+        }
     }
 }

@@ -1,10 +1,10 @@
 using System;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
-using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Toaba.Http;
 using UnityEngine;
-using UnityEngine.Scripting;
 
 namespace Toaba
 {
@@ -16,6 +16,7 @@ namespace Toaba
 
         readonly string path;
         readonly ApiClient api;
+        readonly string gameVersion;
         double due;
         int misses; // syncs in a row that left the clock unsynced
         Task syncing;
@@ -27,14 +28,28 @@ namespace Toaba
         /// <summary>Raised when a sync sees <see cref="InMaintenance"/> change.</summary>
         public event Action<bool> MaintenanceChanged;
 
+        /// <summary>The oldest game version that may play, such as "1.4.0", or null for none.</summary>
+        public string MinVersion { get; private set; }
+
+        /// <summary>
+        /// Whether <see cref="Application.version"/> is below <see cref="MinVersion"/>; advice only.
+        /// False until the first sync.
+        /// </summary>
+        public bool UpdateRequired { get; private set; }
+
+        /// <summary>Raised when a sync sees <see cref="UpdateRequired"/> change.</summary>
+        public event Action<bool> UpdateRequiredChanged;
+
         internal ClockService Clock { get; }
 
         internal bool Syncing => syncing is { IsCompleted: false };
 
-        internal StatusService(string appId, ApiClient api, Func<DateTimeOffset> device = null)
+        internal StatusService(
+            string appId, ApiClient api, Func<DateTimeOffset> device = null, string gameVersion = null)
         {
             path = $"/v1/apps/{Uri.EscapeDataString(appId)}/status";
             this.api = api;
+            this.gameVersion = gameVersion ?? Application.version;
             Clock = new ClockService(this, api, device);
             if (Application.isPlaying)
             {
@@ -75,12 +90,23 @@ namespace Toaba
                 var response = await api.SendAsync("GET", path);
                 if (sync != syncs)
                     return;
-                var status = response.Data<Response>();
-                var changed = status.Maintenance != InMaintenance;
-                InMaintenance = status.Maintenance;
-                Clock.Set(status.ServerTime, response.Sent, response.Received);
-                if (changed)
+                // Only server_time is required. Each other field falls back to its default when it's
+                // missing or malformed, so none of them can keep the clock from syncing.
+                // The status is set before the clock, so a Synced handler sees all of it.
+                var status = response.Data<JObject>();
+                var serverTime = ServerTime(status);
+                var offset = Field(status, "utc_offset_minutes", 0L);
+                Clock.UtcOffset = TimeSpan.FromMinutes(offset is >= -720 and <= 840 ? offset : 0);
+                var wasInMaintenance = InMaintenance;
+                var wasUpdateRequired = UpdateRequired;
+                InMaintenance = Field(status, "maintenance", false);
+                MinVersion = Field<string>(status, "min_version", null);
+                UpdateRequired = GameVersion.IsBelow(gameVersion, MinVersion);
+                Clock.Set(serverTime, response.Sent, response.Received);
+                if (InMaintenance != wasInMaintenance)
                     Events.Raise(MaintenanceChanged, InMaintenance);
+                if (UpdateRequired != wasUpdateRequired)
+                    Events.Raise(UpdateRequiredChanged, UpdateRequired);
             }
             finally
             {
@@ -115,13 +141,13 @@ namespace Toaba
             await task;
         }
 
-        [Preserve]
-        sealed class Response
-        {
-            [JsonProperty(Required = Required.Always)]
-            public DateTimeOffset ServerTime;
+        static DateTimeOffset ServerTime(JObject status) =>
+            DateTimeOffset.TryParse(Field<string>(status, "server_time", null), CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var time)
+                ? time
+                : throw new ToabaException(ErrorCodes.UnexpectedResponse, "Toaba's status had no server_time.");
 
-            public bool Maintenance;
-        }
+        static T Field<T>(JObject status, string name, T fallback) =>
+            status?[name] is JValue { Value: T value } ? value : fallback;
     }
 }
