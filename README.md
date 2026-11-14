@@ -114,6 +114,9 @@ if (content.TryGetLocalPath("characters/hero.bundle", out var path))
   `RemoveAsync` removes a set, and `Toaba.Content.RemoveUnusedSetsAsync` removes every set the game
   hasn't opened since it started.
 
+`CheckAsync` and `DownloadAsync` take a `pathPrefix` to count and fetch only the paths that start
+with it.
+
 > [!WARNING]
 > `DownloadAsync` with a `pathPrefix` fetches only the paths that start with it, but it still moves
 > the set to the tag's new release and deletes the old release's files that the new one doesn't

@@ -15,7 +15,6 @@ namespace Toaba
     /// </summary>
     public sealed class ContentSet
     {
-        const int ParallelDownloads = 8;
         const int Attempts = 4;
         const int Rounds = 3;
 
@@ -92,10 +91,11 @@ namespace Toaba
         }
 
         /// <summary>Asks Toaba for the tag's release and compares it with the files on the device.</summary>
-        public async Awaitable<ContentUpdate> CheckAsync(CancellationToken cancellation = default)
+        /// <param name="pathPrefix">Counts only the paths that start with it.</param>
+        public async Awaitable<ContentUpdate> CheckAsync(string pathPrefix = null, CancellationToken cancellation = default)
         {
             ContentStore.RequireFiles();
-            var entries = (await RefreshAsync(cancellation)).Entries;
+            var entries = Under(pathPrefix, (await RefreshAsync(cancellation)).Entries);
             var missing = await Task.Run(() => store.Missing(entries));
             return new ContentUpdate(
                 entries.Length,
@@ -116,7 +116,7 @@ namespace Toaba
             IProgress<ContentProgress> progress = null, string pathPrefix = null, CancellationToken cancellation = default)
         {
             ContentStore.RequireFiles();
-            await store.InTurn(() => DownloadInTurnAsync(progress, pathPrefix ?? "", cancellation), cancellation);
+            await store.InTurn(() => DownloadInTurnAsync(progress, pathPrefix, cancellation), cancellation);
         }
 
         /// <summary>Deletes the downloaded files that no set's release has any more.</summary>
@@ -150,8 +150,7 @@ namespace Toaba
             {
                 manifest = await RefreshAsync(cancellation);
                 await SavePendingAsync(manifest);
-                var missing = await Task.Run(() => store.Missing(
-                    manifest.Entries.Where(entry => entry.Path.StartsWith(pathPrefix, StringComparison.Ordinal))));
+                var missing = await Task.Run(() => store.Missing(Under(pathPrefix, manifest.Entries)));
                 var moved = await FetchAsync(missing.Files, missing.PartBytes, progress, cancellation);
                 if (moved == null)
                     break;
@@ -181,7 +180,9 @@ namespace Toaba
                     return store.Stored(file.Sha256);
                 store.CreateFolders();
                 await SavePendingAsync(manifest);
-                var moved = await FetchAsync(new List<ManifestEntry> { file }, store.PartLength(file), progress, cancellation);
+                var moved = await store.FewAtATime(
+                    () => FetchAsync(new List<ManifestEntry> { file }, store.PartLength(file), progress, cancellation),
+                    cancellation);
                 if (moved == null)
                     return store.Stored(file.Sha256);
                 if (round == Rounds)
@@ -254,7 +255,7 @@ namespace Toaba
 
             if (files.Count > 0)
                 Add(0);
-            await Task.WhenAll(Enumerable.Range(0, Math.Min(ParallelDownloads, files.Count)).Select(_ => WorkAsync()));
+            await Task.WhenAll(Enumerable.Range(0, Math.Min(ContentStore.ParallelDownloads, files.Count)).Select(_ => WorkAsync()));
             if (failure != null)
                 ExceptionDispatchInfo.Capture(failure).Throw();
             return moved;
@@ -299,6 +300,10 @@ namespace Toaba
                 }
             }
         }
+
+        static ManifestEntry[] Under(string pathPrefix, ManifestEntry[] entries) => pathPrefix == null
+            ? entries
+            : entries.Where(entry => entry.Path.StartsWith(pathPrefix, StringComparison.Ordinal)).ToArray();
 
         // An error with one of Toaba's codes, such as not_found, is final.
         static bool CanRetry(ToabaException error) =>

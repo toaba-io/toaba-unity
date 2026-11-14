@@ -12,6 +12,7 @@ namespace Toaba
     // set's manifests. A file downloaded in part ends in ".part".
     internal sealed class ContentStore
     {
+        public const int ParallelDownloads = 8;
         const long LowSpace = 1024 * 1024;
         static readonly TimeSpan SetLifetime = TimeSpan.FromDays(150);
 
@@ -19,6 +20,7 @@ namespace Toaba
         readonly string sets;
         readonly Func<string, long?> freeSpace;
         readonly SemaphoreSlim turn = new SemaphoreSlim(1, 1);
+        readonly SemaphoreSlim singleFiles = new SemaphoreSlim(ParallelDownloads);
         readonly Dictionary<string, Task> downloading = new Dictionary<string, Task>();
         readonly HashSet<string> held = new HashSet<string>();
         readonly object manifestLock = new object();
@@ -202,6 +204,20 @@ namespace Toaba
             finally
             {
                 turn.Release();
+            }
+        }
+
+        /// <summary>Runs a single file's download, at most <see cref="ParallelDownloads"/> of them at once.</summary>
+        public async Task<T> FewAtATime<T>(Func<Task<T>> download, CancellationToken cancellation)
+        {
+            await singleFiles.WaitAsync(cancellation);
+            try
+            {
+                return await download();
+            }
+            finally
+            {
+                singleFiles.Release();
             }
         }
 

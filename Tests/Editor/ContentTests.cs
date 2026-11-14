@@ -67,6 +67,7 @@ namespace Toaba.Tests
             StartedDownload("bbbbbb", "bb");
 
             var before = await set.CheckAsync();
+            var underB = await set.CheckAsync("b.");
             await set.DownloadAsync();
             // The game restarts.
             Launch();
@@ -75,6 +76,7 @@ namespace Toaba.Tests
             var after = await set.CheckAsync();
             Assert.That(backend.Server.Requests.Last().Headers["If-None-Match"], Is.EqualTo(backend.ETag("latest")));
             Assert.That(Counts(before), Is.EqualTo((3, 14L, 2, 8L)));
+            Assert.That(Counts(underB), Is.EqualTo((1, 6L, 1, 4L)));
             Assert.That(Counts(after), Is.EqualTo((3, 14L, 0, 0L)));
         }
 
