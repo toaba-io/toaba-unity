@@ -11,6 +11,9 @@
   Files are checked against their SHA-256, downloads resume and run in parallel, sets share
   files with the same bytes, and files no set uses are deleted. `GetUrl` gives a file's URL for
   games in the browser, where content isn't downloaded.
+- Addressables (2.0 or later) can load its remote bundles from Toaba: `Toaba.ContentPath` gives the
+  profile's load path, `ToabaBundleProvider` loads bundles from the downloaded content and
+  downloads the missing ones, and **Tools → Toaba → Set Up Addressables** configures the project.
 
 ## 0.1.0
 

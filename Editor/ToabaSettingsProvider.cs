@@ -10,6 +10,10 @@ namespace Toaba.Editor
         static readonly GUIContent KeyLabel = new GUIContent(
             "Publishable key", "Under Publishable keys on the app's Overview page in the Toaba dashboard.");
 
+        static readonly GUIContent EnvironmentLabel = new GUIContent("Environment", "Such as production.");
+        static readonly GUIContent BucketLabel = new GUIContent("Bucket", "The bucket the Addressables build is uploaded to.");
+        static readonly GUIContent TagLabel = new GUIContent("Tag", "Such as live-1.4, one for each client version. The latest tag moves with every release.");
+
         const string Page = "Project/Toaba";
 
         static SerializedObject settings;
@@ -19,7 +23,7 @@ namespace Toaba.Editor
             new SettingsProvider(Page, SettingsScope.Project)
             {
                 guiHandler = _ => Draw(),
-                keywords = new[] { "Toaba", "App ID", "Publishable key" },
+                keywords = new[] { "Toaba", "App ID", "Publishable key", "Content", "Addressables" },
             };
 
         [MenuItem("Tools/Toaba/Settings")]
@@ -41,6 +45,13 @@ namespace Toaba.Editor
             settings.Update();
             EditorGUILayout.PropertyField(settings.FindProperty("appId"), AppIdLabel);
             EditorGUILayout.PropertyField(settings.FindProperty("publishableKey"), KeyLabel);
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Content for Addressables", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox(
+                "Where Addressables loads from, unless the game sets Toaba.ContentPath.", MessageType.None);
+            EditorGUILayout.PropertyField(settings.FindProperty("contentEnvironment"), EnvironmentLabel);
+            EditorGUILayout.PropertyField(settings.FindProperty("contentBucket"), BucketLabel);
+            EditorGUILayout.PropertyField(settings.FindProperty("contentTag"), TagLabel);
             if (settings.ApplyModifiedProperties())
                 AssetDatabase.SaveAssetIfDirty(settings.targetObject);
         }

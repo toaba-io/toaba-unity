@@ -4,7 +4,9 @@
     "references": [
         "Toaba",
         "Toaba.Addressables",
+        "Toaba.Addressables.Editor",
         "Unity.Addressables",
+        "Unity.Addressables.Editor",
         "Unity.ResourceManager",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"

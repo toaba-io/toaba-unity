@@ -1,0 +1,30 @@
+{
+    "name": "Toaba.Addressables.Editor",
+    "rootNamespace": "Toaba.Editor",
+    "references": [
+        "Toaba",
+        "Toaba.Addressables",
+        "Unity.Addressables",
+        "Unity.Addressables.Editor",
+        "Unity.ResourceManager"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "TOABA_ADDRESSABLES"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.addressables",
+            "expression": "2.0.0",
+            "define": "TOABA_ADDRESSABLES"
+        }
+    ],
+    "noEngineReferences": false
+}

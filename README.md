@@ -1,8 +1,7 @@
 # Toaba for Unity
 
 The Unity SDK for [Toaba](https://toaba.io), the PaaS for live games. It requires Unity 6 or
-later. The SDK handles player sign-in, server time, and content downloads; Addressables support
-is planned.
+later. The SDK handles player sign-in, server time, content downloads, and Addressables.
 
 ## Install
 
@@ -118,10 +117,10 @@ if (content.TryGetLocalPath("characters/hero.bundle", out var path))
 with it.
 
 > [!WARNING]
-> `DownloadAsync` with a `pathPrefix` fetches only the paths that start with it, but it still moves
-> the set to the tag's new release and deletes the old release's files that the new one doesn't
-> have. Files outside the prefix that changed in the new release are then missing until they are
-> downloaded too, so download every prefix the game loads from.
+> `DownloadAsync` with a `pathPrefix` still moves the set to the tag's new release and deletes the
+> old release's files that the new one doesn't have. Files outside the prefix that changed in the
+> new release are then missing until they are downloaded too, so download every prefix the game
+> loads from.
 
 In the browser, files are held in memory, so the download calls throw `NotSupportedException`
 there. Load a file from its URL instead. The URL redirects to the stored file, which never changes,
@@ -130,6 +129,74 @@ so the browser caches it:
 ```csharp
 var request = UnityWebRequestAssetBundle.GetAssetBundle(content.GetUrl("characters/hero.bundle"));
 ```
+
+## Addressables
+
+With the Addressables package (2.0 or later) installed, Addressables can load its remote bundles
+from a Toaba environment, bucket and tag. The bundles go through the content downloads above, so
+each bundle is checked against its SHA-256 and stored once.
+
+1. In **Project Settings → Toaba**, enter the content environment, bucket and tag. To load from
+   another set at run time, set `ContentPath.Environment`, `Bucket` or `Tag` before the first
+   Addressables call.
+2. Run **Tools → Toaba → Set Up Addressables**. It sets the active profile's `Remote.LoadPath` to
+   `{Toaba.ContentPath.LoadPath}/[BuildTarget]` and makes the groups that load from that path use
+   `ToabaBundleProvider`. Run it again after adding a group that loads from it.
+3. In the Addressables settings, turn on **Build Remote Catalog** and set its build and load paths
+   to `Remote.BuildPath` and `Remote.LoadPath`. Keep **Player Version Override** set to a value
+   that changes only when the game's code does, such as the game's version. New Addressables
+   settings start with `[UnityEditor.PlayerSettings.bundleVersion]`. Addressables names the remote
+   catalog after this value, and an installed game asks only for the name it was built with.
+   When the override is empty, the name is the build time, so installed games never find a new
+   content build.
+4. Delete the remote build folder (`ServerData` by default), build the Addressables content, then
+   upload the folder and tag the release:
+
+```sh
+toaba assets sync ServerData production/main --delete --release v1.4 --tag live-1.4 --yes
+```
+
+A clean folder and `--delete` keep earlier builds' bundles out of the release. Without them the
+download at launch fetches those bundles too.
+
+A release built this way holds the catalog and bundles of one client version, so use a tag for
+each client version, such as `live-1.4`. To retire a client version, raise the minimum version in
+the dashboard. `Toaba.Status.UpdateRequired` is then true in games below it.
+
+Run this once, when the game starts:
+
+```csharp
+ContentPath.Tag = "live-" + Application.version; // the tag of this client version
+var content = ContentPath.Set;
+var bundles = ContentPath.BuildTarget + "/"; // this platform's folder in the release
+var update = await content.CheckAsync(bundles);
+if (update.DownloadCount > 0) // show update.DownloadBytes first
+    await content.DownloadAsync(progress, bundles);
+
+var catalogs = await Addressables.CheckForCatalogUpdates().Task;
+if (catalogs.Count > 0)
+    await Addressables.UpdateCatalogs(catalogs).Task;
+```
+
+Addressables also updates the catalog itself when it initializes, unless **Only Update Catalogs
+Manually** is on. A bundle that isn't on the device is downloaded when Addressables first loads
+it. `Addressables.GetDownloadSizeAsync` and `DownloadDependenciesAsync` work as usual and count a
+bundle on the device as needing no download.
+
+- If the tag moves to a new release while the game runs, loading a bundle that isn't on the
+  device can fail with `not_found`.
+- A bundle compressed with LZMA is decompressed into memory in full when it's loaded from a file.
+  Use LZ4 for the groups that load from Toaba.
+- A load with `WaitForCompletion` fails for a bundle that isn't on the device, because a download
+  can't run while the main thread waits. Download the bundle first.
+- The SDK wraps `Addressables.InternalIdTransformFunc` and `Addressables.WebRequestOverride` before
+  the first scene loads. A game that sets its own must set them earlier, for example in a
+  `RuntimeInitializeOnLoadMethod` for `AfterAssembliesLoaded`, or call
+  `ContentPath.TransformInternalId` and `ContentPath.AddKey` from its own.
+- Telling a download-only request from a load relies on a type inside Addressables 2.x. The SDK's
+  tests check it against the installed version.
+- In the browser, Addressables downloads and caches the bundles itself, and the SDK only adds the
+  app's key to the requests. Skip `CheckAsync` and `DownloadAsync` there.
 
 ## Development
 

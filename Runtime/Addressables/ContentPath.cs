@@ -64,6 +64,30 @@ namespace Toaba
         [Preserve]
         public static string LoadPath => Set.FilesUrl;
 
+        /// <summary>
+        /// What the profile's <c>[BuildTarget]</c> is on this platform, such as StandaloneWindows64:
+        /// the folder of this platform's bundles in the set.
+        /// </summary>
+        public static string BuildTarget =>
+#if UNITY_EDITOR
+            UnityEditor.EditorUserBuildSettings.activeBuildTarget.ToString();
+#else
+            Application.platform switch
+            {
+                RuntimePlatform.WindowsPlayer or RuntimePlatform.WindowsServer =>
+                    IntPtr.Size == 8 ? "StandaloneWindows64" : "StandaloneWindows",
+                RuntimePlatform.OSXPlayer or RuntimePlatform.OSXServer => "StandaloneOSX",
+                RuntimePlatform.LinuxPlayer or RuntimePlatform.LinuxServer => "StandaloneLinux64",
+                RuntimePlatform.IPhonePlayer => "iOS",
+                RuntimePlatform.WebGLPlayer => "WebGL",
+                RuntimePlatform.WSAPlayerX86 or RuntimePlatform.WSAPlayerX64 or RuntimePlatform.WSAPlayerARM => "WSAPlayer",
+                var platform when platform.ToString().StartsWith("EmbeddedLinux", StringComparison.Ordinal) => "EmbeddedLinux",
+                var platform when platform.ToString().StartsWith("QNX", StringComparison.Ordinal) => "QNX",
+                // The other platforms have the build target's name.
+                var platform => platform.ToString(),
+            };
+#endif
+
         // What a bundle's URL starts with, or "" when no set is chosen: Addressables is then used
         // without Toaba's content.
         static string BundlePrefix => bundlePrefix ??=
