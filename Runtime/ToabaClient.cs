@@ -25,7 +25,11 @@ namespace Toaba
 
         public ClockService Clock => Status.Clock;
 
-        public ContentService Content => content ??= new ContentService(AppId, api);
+        public ContentService Content
+        {
+            get => content ??= new ContentService(AppId, api);
+            internal set => content = value;
+        }
 
         public ToabaClient(string appId, string publishableKey)
             : this(Required(appId, nameof(appId)), new ApiClient(Required(publishableKey, nameof(publishableKey))), null)
@@ -40,16 +44,26 @@ namespace Toaba
                 api.WithHeaders(ClientContext.Headers()), store ?? SecureStore.ForPlatform(appId), browser);
         }
 
-        internal static ToabaClient Shared => shared ??= FromSettings();
+        internal static ToabaClient Shared
+        {
+            get => shared ??= FromSettings();
+            set => shared = value;
+        }
+
+        /// <summary>Whether the app's ID and key are entered, so <see cref="Shared"/> can be used.</summary>
+        internal static bool IsSetUp => shared != null || HasKeys(ToabaSettings.Load());
 
         static ToabaClient FromSettings()
         {
             var settings = ToabaSettings.Load();
-            if (settings == null || string.IsNullOrWhiteSpace(settings.AppId) || string.IsNullOrWhiteSpace(settings.PublishableKey))
+            if (!HasKeys(settings))
                 throw new InvalidOperationException(
                     "Toaba isn't set up: enter the app ID and publishable key in Project Settings → Toaba.");
             return new ToabaClient(settings.AppId, settings.PublishableKey);
         }
+
+        static bool HasKeys(ToabaSettings settings) =>
+            settings != null && !string.IsNullOrWhiteSpace(settings.AppId) && !string.IsNullOrWhiteSpace(settings.PublishableKey);
 
         internal static string Required(string value, string name) =>
             string.IsNullOrWhiteSpace(value) ? throw new ArgumentException($"{name} is required.", name) : value.Trim();

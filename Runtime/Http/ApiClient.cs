@@ -170,6 +170,21 @@ namespace Toaba.Http
 
         public Awaitable WaitAsync(TimeSpan duration, CancellationToken cancellation) => wait(duration, cancellation);
 
+        public string Url(string path) => baseUrl + path;
+
+        /// <summary>Adds the key to a request another library sends to this API. Other requests are left alone.</summary>
+        public void AddKey(UnityWebRequest web)
+        {
+            if (!web.url.StartsWith(baseUrl + "/", StringComparison.Ordinal))
+                return;
+#if !UNITY_EDITOR && UNITY_WEBGL
+            // In the query the browser sends no preflight, and doesn't carry the key to the stored file.
+            web.url += (web.url.Contains("?") ? "&" : "?") + QueryString(new[] { ("apikey", apiKey) });
+#else
+            web.SetRequestHeader("apikey", apiKey);
+#endif
+        }
+
         // A page the browser opens can't send headers, so the key goes in the query.
         public string BrowserUrl(string path, IEnumerable<(string Name, string Value)> query) =>
             baseUrl + path + "?" + QueryString(new[] { ("apikey", apiKey) }.Concat(query));

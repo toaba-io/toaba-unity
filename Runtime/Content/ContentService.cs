@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Toaba.Http;
 using UnityEngine;
+using UnityEngine.Networking;
 
 namespace Toaba
 {
@@ -48,6 +49,8 @@ namespace Toaba
             var open = sets.Values.Select(set => set.Key).ToArray();
             await store.InTurn(() => Task.Run(() => store.Evict(open)), cancellation);
         }
+
+        internal void AddKey(UnityWebRequest request) => api.AddKey(request);
 
         static string Escaped(string value, string name) => Uri.EscapeDataString(ToabaClient.Required(value, name));
     }

@@ -29,6 +29,9 @@ namespace Toaba
 
         internal string Key { get; }
 
+        /// <summary>The URL that a file's path is added to.</summary>
+        internal string FilesUrl => api.Url(tagPath + "/files");
+
         internal ContentSet(ApiClient api, ContentStore store, string tagPath)
         {
             this.api = api;
@@ -54,10 +57,27 @@ namespace Toaba
         public bool TryGetLocalPath(string path, out string localPath)
         {
             ContentStore.RequireFiles();
-            var entry = current?.Find(path);
-            localPath = entry != null && store.Has(entry) ? store.Stored(entry.Sha256) : null;
-            return localPath != null;
+            var entry = Local(current, path);
+            localPath = entry == null ? null : store.Stored(entry.Sha256);
+            return entry != null;
         }
+
+        /// <summary>
+        /// As <see cref="TryGetLocalPath"/>, and also finds a file that <see cref="GetLocalPathAsync"/>
+        /// downloaded from a newer release. The file is kept from eviction until the game closes.
+        /// </summary>
+        internal bool TryHoldLocalPath(string path, out string localPath)
+        {
+            ContentStore.RequireFiles();
+            var entry = Local(current, path) ?? (latest == current ? null : Local(latest, path));
+            localPath = entry == null ? null : store.Stored(entry.Sha256);
+            if (entry != null)
+                store.Hold(entry.Sha256);
+            return entry != null;
+        }
+
+        ManifestEntry Local(Manifest manifest, string path) =>
+            manifest?.Find(path) is { } entry && store.Has(entry) ? entry : null;
 
         /// <summary>
         /// Where a file is on the device, downloading and checking it first when it isn't there.

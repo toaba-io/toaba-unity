@@ -15,10 +15,12 @@ namespace Toaba
             return Base64Url(bytes);
         }
 
-        public static byte[] Sha256(string text)
+        public static byte[] Sha256(string text) => Sha256(Encoding.UTF8.GetBytes(text));
+
+        public static byte[] Sha256(byte[] bytes)
         {
             using var sha256 = SHA256.Create();
-            return sha256.ComputeHash(Encoding.UTF8.GetBytes(text));
+            return sha256.ComputeHash(bytes);
         }
 
         public static string Hex(byte[] bytes) => BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
