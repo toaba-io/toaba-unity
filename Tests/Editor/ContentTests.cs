@@ -316,6 +316,28 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task A_file_fetched_on_its_own_leaves_the_set_on_its_release()
+        {
+            Release("latest", ("kept", "kept"), ("old", "old"));
+            await set.DownloadAsync();
+            Release("latest", ("kept", "kept"), ("new", "new!"));
+
+            var first = set.GetLocalPathAsync("new");
+            var second = set.GetLocalPathAsync("new");
+            var local = await first;
+            await second;
+            await set.CleanAsync();
+
+            Assert.That(File.ReadAllText(local), Is.EqualTo("new!"));
+            Assert.That(await set.GetLocalPathAsync("kept"), Is.EqualTo(LocalPath(set, "kept")));
+            Assert.That(ObjectRequests("new!"), Has.Length.EqualTo(1));
+            Assert.That(Read(set, "old"), Is.EqualTo("old"));
+            Assert.That(set.TryGetLocalPath("new", out _), Is.False);
+            var error = await Expect.Throws<ToabaException>(async () => await set.GetLocalPathAsync("unknown"));
+            Assert.That(error.Code, Is.EqualTo(ErrorCodes.NotFound));
+        }
+
+        [Test]
         public async Task A_set_leaves_the_device_when_removed_when_unused_and_after_150_days_unopened()
         {
             var files = new Dictionary<string, string>();

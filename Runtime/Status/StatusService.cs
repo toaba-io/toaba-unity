@@ -60,11 +60,11 @@ namespace Toaba
             }
         }
 
-        internal Awaitable SyncAsync(CancellationToken cancellation)
+        internal async Awaitable SyncAsync(CancellationToken cancellation)
         {
             if (!Syncing)
                 syncing = SyncOnceAsync();
-            return WaitAsync(syncing, cancellation);
+            await SharedTask.Wait(syncing, cancellation);
         }
 
         // A sync in flight may have measured the suspension, and on consoles real time may not count
@@ -127,18 +127,6 @@ namespace Toaba
             catch (ToabaException)
             {
             }
-        }
-
-        static async Awaitable WaitAsync(Task task, CancellationToken cancellation)
-        {
-            if (cancellation.CanBeCanceled)
-            {
-                var cancelled = new TaskCompletionSource<bool>();
-                using (cancellation.Register(() => cancelled.TrySetCanceled()))
-                    await Task.WhenAny(task, cancelled.Task);
-                cancellation.ThrowIfCancellationRequested();
-            }
-            await task;
         }
 
         static DateTimeOffset ServerTime(JObject status) =>

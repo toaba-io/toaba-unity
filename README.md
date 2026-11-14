@@ -104,6 +104,9 @@ if (content.TryGetLocalPath("characters/hero.bundle", out var path))
   it stopped, and paths with the same bytes share one file.
 - The set stays on the release it has until `DownloadAsync` completes, so `TryGetLocalPath` answers
   from a whole release, offline too.
+- `GetLocalPathAsync` gives one file's place on the device, downloading it first when it isn't
+  there. It takes the file from the newest release the set knows and leaves the set on the release
+  it has.
 - A failure throws a `ToabaException` whose code is `network_error`, `not_found`, `disk_full`,
   `hash_mismatch`, or `storage_error`.
 - A download that moves the set to a new release deletes the files no set uses any more, and

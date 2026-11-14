@@ -24,6 +24,8 @@ namespace Toaba
         readonly string tagPath;
         Manifest current; // the downloaded release's
         Manifest latest; // the newest seen
+        Manifest pending; // the one on disk as pending
+        Task<Manifest> refreshing;
 
         internal string Key { get; }
 
@@ -35,7 +37,8 @@ namespace Toaba
             Key = Crypto.Hex(Crypto.Sha256(tagPath));
             store.Open(Key);
             current = Manifest.Load(store.Current(Key));
-            latest = Manifest.Load(store.Pending(Key)) ?? current;
+            pending = Manifest.Load(store.Pending(Key));
+            latest = pending ?? current;
         }
 
         /// <summary>
@@ -54,6 +57,18 @@ namespace Toaba
             var entry = current?.Find(path);
             localPath = entry != null && store.Has(entry) ? store.Stored(entry.Sha256) : null;
             return localPath != null;
+        }
+
+        /// <summary>
+        /// Where a file is on the device, downloading and checking it first when it isn't there.
+        /// The file comes from the newest release the set knows, and Toaba is asked for the tag's
+        /// release when that one doesn't have the path. The set stays on the release it has.
+        /// </summary>
+        public async Awaitable<string> GetLocalPathAsync(
+            string path, IProgress<ContentProgress> progress = null, CancellationToken cancellation = default)
+        {
+            ContentStore.RequireFiles();
+            return await store.Guarded(() => DownloadFileAsync(path, progress, cancellation));
         }
 
         /// <summary>Asks Toaba for the tag's release and compares it with the files on the device.</summary>
@@ -96,14 +111,14 @@ namespace Toaba
         {
             ContentStore.RequireFiles();
             await store.InTurn(
-                async () =>
+                () =>
                 {
-                    await Task.Run(() =>
+                    current = latest = pending = null;
+                    return Task.Run(() =>
                     {
                         store.Forget(Key);
                         store.Evict();
                     });
-                    current = latest = null;
                 },
                 cancellation);
         }
@@ -114,8 +129,7 @@ namespace Toaba
             for (var round = 1; ; round++)
             {
                 manifest = await RefreshAsync(cancellation);
-                if (manifest != current)
-                    await Task.Run(() => manifest.Save(store.Pending(Key)));
+                await SavePendingAsync(manifest);
                 var missing = await Task.Run(() => store.Missing(
                     manifest.Entries.Where(entry => entry.Path.StartsWith(pathPrefix, StringComparison.Ordinal))));
                 var moved = await FetchAsync(missing.Files, missing.PartBytes, progress, cancellation);
@@ -127,18 +141,59 @@ namespace Toaba
             }
             if (manifest == current)
                 return;
-            store.Switch(Key);
+            await Task.Run(() => store.Switch(Key, manifest));
             current = manifest;
+            pending = null;
             await Task.Run(() => store.Evict());
         }
 
-        // The tag's manifest, which is the one held when Toaba says it hasn't changed.
+        async Task<string> DownloadFileAsync(string path, IProgress<ContentProgress> progress, CancellationToken cancellation)
+        {
+            var manifest = latest;
+            for (var round = 1; ; round++)
+            {
+                if (round > 1 || manifest?.Find(path) == null)
+                    manifest = await RefreshAsync(cancellation);
+                var file = manifest.Find(path)
+                    ?? throw new ToabaException(ErrorCodes.NotFound, $"The tag's release has no {path}.");
+                store.Hold(file.Sha256);
+                if (store.Has(file))
+                    return store.Stored(file.Sha256);
+                store.CreateFolders();
+                await SavePendingAsync(manifest);
+                var moved = await FetchAsync(new List<ManifestEntry> { file }, store.PartLength(file), progress, cancellation);
+                if (moved == null)
+                    return store.Stored(file.Sha256);
+                if (round == Rounds)
+                    throw moved;
+                await api.WaitAsync(TimeSpan.FromSeconds(round), cancellation);
+            }
+        }
+
+        // A newer manifest than the downloaded release's is saved while its files are fetched.
+        Task SavePendingAsync(Manifest manifest)
+        {
+            if (manifest == current || manifest == pending)
+                return Task.CompletedTask;
+            pending = manifest;
+            return Task.Run(() => store.SavePending(Key, manifest));
+        }
+
+        // The tag's manifest, from one request for the callers that ask at the same time.
         async Task<Manifest> RefreshAsync(CancellationToken cancellation)
         {
-            var held = latest;
-            var response = await api.SendAsync(
-                "GET", tagPath + "/manifest", cancellation: cancellation, ifNoneMatch: held?.Etag);
-            return latest = response.Status == 304 ? held : await Task.Run(() => Manifest.Read(response));
+            if (refreshing == null || refreshing.IsCompleted)
+                refreshing = RefreshOnceAsync();
+            var shared = refreshing;
+            await SharedTask.Wait(shared, cancellation);
+            return await shared;
+        }
+
+        async Task<Manifest> RefreshOnceAsync()
+        {
+            var known = latest;
+            var response = await api.SendAsync("GET", tagPath + "/manifest", ifNoneMatch: known?.Etag);
+            return latest = response.Status == 304 ? known : await Task.Run(() => Manifest.Read(response));
         }
 
         // Downloads a few files at a time. Returns null when they all match the manifest, or why
@@ -165,7 +220,8 @@ namespace Toaba
                 {
                     try
                     {
-                        var stale = await FetchFileAsync(queue.Dequeue(), Add, stop.Token);
+                        var file = queue.Dequeue();
+                        var stale = await store.OneAtATime(file.Sha256, () => FetchFileAsync(file, Add, stop.Token));
                         moved ??= stale;
                     }
                     catch (Exception error)
@@ -197,6 +253,11 @@ namespace Toaba
                 reported = length;
             }
 
+            if (store.Has(file))
+            {
+                Report(file.SizeBytes);
+                return null;
+            }
             for (var attempt = 1; ; attempt++)
             {
                 try

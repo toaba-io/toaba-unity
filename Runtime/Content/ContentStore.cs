@@ -19,6 +19,9 @@ namespace Toaba
         readonly string sets;
         readonly Func<string, long?> freeSpace;
         readonly SemaphoreSlim turn = new SemaphoreSlim(1, 1);
+        readonly Dictionary<string, Task> downloading = new Dictionary<string, Task>();
+        readonly HashSet<string> held = new HashSet<string>();
+        readonly object manifestLock = new object();
 
         public ContentStore(string folder, Func<string, long?> freeSpace)
         {
@@ -43,7 +46,7 @@ namespace Toaba
         /// <summary>The manifest <see cref="ContentSet.TryGetLocalPath"/> answers from.</summary>
         public string Current(string set) => Path.Combine(sets, set + ".json");
 
-        /// <summary>The manifest being downloaded, which keeps its files from eviction.</summary>
+        /// <summary>The newest manifest the set is downloading from, which keeps its files from eviction.</summary>
         public string Pending(string set) => Path.Combine(sets, set + ".pending.json");
 
         public bool Has(ManifestEntry entry)
@@ -92,13 +95,56 @@ namespace Toaba
                     File.SetLastWriteTimeUtc(manifest, DateTime.UtcNow);
         }
 
-        /// <summary>Makes the pending manifest the current one.</summary>
-        public void Switch(string set) => Replace(Pending(set), Current(set));
+        public void SavePending(string set, Manifest manifest)
+        {
+            lock (manifestLock)
+                manifest.Save(Pending(set));
+        }
+
+        /// <summary>Makes a manifest the set's current one, in place of the pending one.</summary>
+        public void Switch(string set, Manifest manifest)
+        {
+            lock (manifestLock)
+            {
+                SavePending(set, manifest);
+                Replace(Pending(set), Current(set));
+            }
+        }
+
+        /// <summary>Keeps a file from eviction until the game closes, whatever the manifests say.</summary>
+        public void Hold(string sha256)
+        {
+            lock (held)
+                held.Add(sha256);
+        }
+
+        /// <summary>
+        /// Runs a download of a file once no other download of it is running, so a set's download
+        /// and a single file's never write the same part.
+        /// </summary>
+        public async Task<T> OneAtATime<T>(string sha256, Func<Task<T>> download)
+        {
+            while (downloading.TryGetValue(sha256, out var other))
+                await Task.WhenAny(other);
+            var mine = download();
+            downloading[sha256] = mine;
+            try
+            {
+                return await mine;
+            }
+            finally
+            {
+                downloading.Remove(sha256);
+            }
+        }
 
         public void Forget(string set)
         {
-            File.Delete(Current(set));
-            File.Delete(Pending(set));
+            lock (manifestLock)
+            {
+                File.Delete(Current(set));
+                File.Delete(Pending(set));
+            }
         }
 
         /// <summary>
@@ -108,19 +154,26 @@ namespace Toaba
         public void Evict(ICollection<string> open = null)
         {
             var used = new HashSet<string>();
-            foreach (var manifest in Directory.GetFiles(sets))
-            {
-                var name = Path.GetFileName(manifest);
-                var kept = open?.Contains(name.Substring(0, name.IndexOf('.')))
-                    ?? File.GetLastWriteTimeUtc(manifest) > DateTime.UtcNow - SetLifetime;
-                if (!kept)
-                    File.Delete(manifest);
-                else if (Manifest.Load(manifest) is { } loaded)
-                    used.UnionWith(loaded.Entries.Select(entry => entry.Sha256));
-            }
+            lock (manifestLock)
+                foreach (var manifest in Directory.GetFiles(sets))
+                {
+                    var name = Path.GetFileName(manifest);
+                    var kept = open?.Contains(name.Substring(0, name.IndexOf('.')))
+                        ?? File.GetLastWriteTimeUtc(manifest) > DateTime.UtcNow - SetLifetime;
+                    if (!kept)
+                        File.Delete(manifest);
+                    else if (Manifest.Load(manifest) is { } loaded)
+                        used.UnionWith(loaded.Entries.Select(entry => entry.Sha256));
+                }
             foreach (var file in Directory.GetFiles(files))
-                if (!used.Contains(Path.GetFileNameWithoutExtension(file)))
-                    File.Delete(file);
+            {
+                var sha256 = Path.GetFileNameWithoutExtension(file);
+                if (used.Contains(sha256))
+                    continue;
+                lock (held)
+                    if (!held.Contains(sha256))
+                        TryDelete(file);
+            }
         }
 
         public void RequireSpace(long bytes)
@@ -132,16 +185,32 @@ namespace Toaba
 
         /// <summary>
         /// Runs <paramref name="work"/> once the store's other downloads and removals are done, so
-        /// none of them changes its files meanwhile, and reports a file error as Toaba's.
+        /// none of them changes its files meanwhile.
         /// </summary>
         public async Task InTurn(Func<Task> work, CancellationToken cancellation)
         {
             await turn.WaitAsync(cancellation);
             try
             {
-                Directory.CreateDirectory(files);
-                Directory.CreateDirectory(sets);
-                await work();
+                await Guarded(async () =>
+                {
+                    CreateFolders();
+                    await work();
+                    return true;
+                });
+            }
+            finally
+            {
+                turn.Release();
+            }
+        }
+
+        /// <summary>Runs <paramref name="work"/> and reports a file error as Toaba's.</summary>
+        public async Task<T> Guarded<T>(Func<Task<T>> work)
+        {
+            try
+            {
+                return await work();
             }
             catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
             {
@@ -149,9 +218,23 @@ namespace Toaba
                 var full = Disk.IsFull(error) || freeSpace(files) < LowSpace;
                 throw new ToabaException(full ? ErrorCodes.DiskFull : ErrorCodes.StorageError, error.Message);
             }
-            finally
+        }
+
+        public void CreateFolders()
+        {
+            Directory.CreateDirectory(files);
+            Directory.CreateDirectory(sets);
+        }
+
+        // A file in use can't be deleted, as a loaded bundle's can't on Windows. A later eviction deletes it.
+        static void TryDelete(string file)
+        {
+            try
             {
-                turn.Release();
+                File.Delete(file);
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            {
             }
         }
 
