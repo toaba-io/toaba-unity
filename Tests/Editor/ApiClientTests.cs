@@ -53,14 +53,14 @@ namespace Toaba.Tests
         public async Task An_error_response_becomes_a_ToabaException()
         {
             server.Answer(
-                422,
+                400,
                 "{\"error\":\"validation_failed\",\"message\":\"The request has invalid fields\",\"errors\":{\"email\":[\"is invalid\"]}}",
                 ("x-request-id", "req_1"));
 
             var error = await Expect.Throws<ToabaException>(async () => await api.SendAsync("POST", "/x", new { }));
 
             Assert.That(error.Code, Is.EqualTo(ErrorCodes.ValidationFailed));
-            Assert.That(error.Status, Is.EqualTo(422));
+            Assert.That(error.Status, Is.EqualTo(400));
             Assert.That(error.Message, Is.EqualTo("The request has invalid fields"));
             Assert.That(error.FieldErrors["email"], Is.EqualTo(new[] { "is invalid" }));
             Assert.That(error.RequestId, Is.EqualTo("req_1"));

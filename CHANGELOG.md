@@ -2,6 +2,10 @@
 
 ## 0.2.0
 
+- Errors follow the API's one shape, `{"error": code}`, also for a request Toaba can't parse, an
+  unknown route or a failure on its side; `ToabaException.Status` now reads 400 for
+  `validation_failed`, `last_identity`, `email_conflict` and `not_anonymous`, and 503 for a busy
+  session. Match errors by `Code`, not `Status`.
 - `Toaba.Status.MinVersion` and `UpdateRequired`, with `UpdateRequiredChanged`: whether this
   build is older than the minimum version set in the dashboard.
 - `Toaba.Clock.UtcOffset`, the UTC offset the game's days follow, and `NextReset` overloads that

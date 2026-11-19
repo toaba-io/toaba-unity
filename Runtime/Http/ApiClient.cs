@@ -218,8 +218,8 @@ namespace Toaba.Http
             return web;
         }
 
-        // {"error": code, "message": text, "errors": {field: [text]}}; content errors have only the code,
-        // and framework errors are {"errors": {"detail": text}}.
+        // {"error": code, "message": text, "errors": {field: [text]}}; content errors and the errors of
+        // the endpoint itself have only the code.
         static ToabaException ReadError(UnityWebRequest web, string text)
         {
             var status = (int)web.responseCode;
@@ -230,7 +230,7 @@ namespace Toaba.Http
             var body = Json.TryParseObject(text);
             var errors = body?["errors"] as JObject;
             var code = Text(body?["error"]) ?? (status == 429 ? ErrorCodes.RateLimited : ErrorCodes.UnexpectedResponse);
-            var message = Text(body?["message"]) ?? Text(errors?["detail"]) ?? $"Toaba answered {status}: {code}";
+            var message = Text(body?["message"]) ?? $"Toaba answered {status}: {code}";
             return new ToabaException(
                 code, message, status, FieldErrors(errors), retryAfter, web.GetResponseHeader("x-request-id"));
         }
