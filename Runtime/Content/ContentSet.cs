@@ -21,6 +21,7 @@ namespace Toaba
         readonly ApiClient api;
         readonly ContentStore store;
         readonly string tagPath;
+        readonly Func<string> token;
         Manifest current; // the downloaded release's
         Manifest latest; // the newest seen
         Manifest pending; // the one on disk as pending
@@ -31,11 +32,12 @@ namespace Toaba
         /// <summary>The URL that a file's path is added to.</summary>
         internal string FilesUrl => api.Url(tagPath + "/files");
 
-        internal ContentSet(ApiClient api, ContentStore store, string tagPath)
+        internal ContentSet(ApiClient api, ContentStore store, string tagPath, Func<string> token)
         {
             this.api = api;
             this.store = store;
             this.tagPath = tagPath;
+            this.token = token;
             Key = Crypto.Hex(Crypto.Sha256(tagPath));
             store.Open(Key);
             current = Manifest.Load(store.Current(Key));
@@ -45,7 +47,8 @@ namespace Toaba
 
         /// <summary>
         /// The URL of a file in the tag's release, for loading it without downloading it first, as
-        /// a game in the browser does.
+        /// a game in the browser does. A private bucket's file also needs the header
+        /// <c>Authorization: Bearer</c> with the bucket's token.
         /// </summary>
         public string GetUrl(string path) => api.BrowserUrl(FilePath(path), Array.Empty<(string, string)>());
 
@@ -213,7 +216,7 @@ namespace Toaba
         async Task<Manifest> RefreshOnceAsync()
         {
             var known = latest;
-            var response = await api.SendAsync("GET", tagPath + "/manifest", ifNoneMatch: known?.Etag);
+            var response = await api.SendAsync("GET", tagPath + "/manifest", accessToken: token(), ifNoneMatch: known?.Etag);
             return latest = response.Status == 304 ? known : await Task.Run(() => Manifest.Read(response));
         }
 
@@ -284,7 +287,7 @@ namespace Toaba
                 try
                 {
                     if (!store.HasWholePart(file))
-                        await api.DownloadAsync(FilePath(file.Path), store.Part(file.Sha256), Report, cancellation);
+                        await api.DownloadAsync(FilePath(file.Path), store.Part(file.Sha256), Report, token(), cancellation);
                     return await Task.Run(() => store.Keep(file.Sha256)) == file.Sha256
                         ? null
                         : new ToabaException(ErrorCodes.HashMismatch, $"{file.Path} doesn't match its SHA-256 in the manifest.");

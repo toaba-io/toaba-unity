@@ -11,6 +11,10 @@ namespace Toaba
         /// <inheritdoc cref="ContentService.Set"/>
         public static ContentSet Set(string environment, string bucket, string tag) => Service.Set(environment, bucket, tag);
 
+        /// <inheritdoc cref="ContentService.SetBucketToken"/>
+        public static void SetBucketToken(string environment, string bucket, string token) =>
+            Service.SetBucketToken(environment, bucket, token);
+
         /// <inheritdoc cref="ContentService.RemoveUnusedSetsAsync"/>
         public static Awaitable RemoveUnusedSetsAsync(CancellationToken cancellation = default) =>
             Service.RemoveUnusedSetsAsync(cancellation);

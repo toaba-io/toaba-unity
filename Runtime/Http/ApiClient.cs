@@ -118,14 +118,18 @@ namespace Toaba.Http
         /// <summary>
         /// Downloads <paramref name="path"/> onto the end of <paramref name="file"/>, asking only for the
         /// bytes after those the file has. <paramref name="progress"/> gets the file's length as it
-        /// grows. A download that stops part-way keeps what arrived.
+        /// grows. A download that stops part-way keeps what arrived. With <paramref name="accessToken"/>,
+        /// the redirect is followed without it.
         /// </summary>
         public async Awaitable DownloadAsync(
-            string path, string file, Action<long> progress, CancellationToken cancellation)
+            string path, string file, Action<long> progress, string accessToken, CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();
             var offset = File.Exists(file) ? new FileInfo(file).Length : 0;
-            using var web = Request("GET", path, null, null, new DownloadHandlerFile(file, true));
+            using var web = accessToken == null
+                ? Request("GET", path, null, null, new DownloadHandlerFile(file, true))
+                : new UnityWebRequest(
+                    await RedirectAsync(path, accessToken, cancellation), "GET", new DownloadHandlerFile(file, true), null);
             // Unity's timeout is for the whole request, so a stalled download is timed here.
             web.timeout = 0;
             if (offset > 0)
@@ -166,6 +170,27 @@ namespace Toaba.Http
                     ErrorCodes.UnexpectedResponse, $"The download of {path} couldn't resume ({status}).", status);
             }
             throw ReadError(web, answer);
+        }
+
+        // Where the path redirects to. Object storage may refuse a request that carries a second
+        // credential besides the signature in a signed URL, so the token isn't sent there.
+        async Awaitable<string> RedirectAsync(string path, string accessToken, CancellationToken cancellation)
+        {
+            using var web = Request("GET", path, null, accessToken);
+            web.redirectLimit = 0;
+            using (cancellation.Register(web.Abort))
+                await web.SendWebRequest();
+            cancellation.ThrowIfCancellationRequested();
+            var status = (int)web.responseCode;
+            var location = web.GetResponseHeader("Location");
+            if (status >= 300 && status < 400 && !string.IsNullOrEmpty(location))
+                return location.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                    || location.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                        ? location
+                        : new Uri(new Uri(web.url), location).AbsoluteUri;
+            if (status == 0)
+                throw new ToabaException(ErrorCodes.NetworkError, $"Couldn't reach Toaba: {web.error}");
+            throw ReadError(web, web.downloadHandler.text);
         }
 
         public Awaitable WaitAsync(TimeSpan duration, CancellationToken cancellation) => wait(duration, cancellation);

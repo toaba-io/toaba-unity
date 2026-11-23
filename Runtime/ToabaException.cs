@@ -69,6 +69,12 @@ namespace Toaba
         /// <summary>The ID token was refused. Get a fresh one, with a new nonce, and try again.</summary>
         public const string InvalidIdToken = "invalid_id_token";
 
+        /// <summary>
+        /// The app's key was refused, or a private bucket was read without a valid token of it:
+        /// see <see cref="ContentService.SetBucketToken"/>.
+        /// </summary>
+        public const string Unauthenticated = "unauthenticated";
+
         /// <summary>The content's environment, bucket, tag or file doesn't exist.</summary>
         public const string NotFound = "not_found";
 

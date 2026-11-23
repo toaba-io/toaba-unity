@@ -117,7 +117,7 @@ namespace Toaba
 
         /// <summary>
         /// For <see cref="Addressables.WebRequestOverride"/>: adds the app's key to a request to
-        /// Toaba. Chained at startup; a game that assigns the override after that calls this from
+        /// Toaba, and a private bucket's token to a request for its files. Chained at startup; a game that assigns the override after that calls this from
         /// its own.
         /// </summary>
         public static void AddKey(UnityWebRequest request)

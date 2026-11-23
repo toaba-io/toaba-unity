@@ -106,8 +106,8 @@ if (content.TryGetLocalPath("characters/hero.bundle", out var path))
 - `GetLocalPathAsync` gives one file's place on the device, downloading it first when it isn't
   there. It takes the file from the newest release the set knows and leaves the set on the release
   it has.
-- A failure throws a `ToabaException` whose code is `network_error`, `not_found`, `disk_full`,
-  `hash_mismatch`, or `storage_error`.
+- A failure throws a `ToabaException` whose code is `network_error`, `not_found`,
+  `unauthenticated`, `disk_full`, `hash_mismatch`, or `storage_error`.
 - A download that moves the set to a new release deletes the files no set uses any more, and
   `CleanAsync` does the same on request. A set that isn't opened for 150 days is removed.
   `RemoveAsync` removes a set, and `Toaba.Content.RemoveUnusedSetsAsync` removes every set the game
@@ -129,6 +129,25 @@ so the browser caches it:
 ```csharp
 var request = UnityWebRequestAssetBundle.GetAssetBundle(content.GetUrl("characters/hero.bundle"));
 ```
+
+### Private buckets
+
+A private bucket is read with one of its tokens, which you create in the dashboard. Give the token
+to the SDK before the bucket's first read, and before the first Addressables call when Addressables
+loads from the bucket:
+
+```csharp
+Toaba.Content.SetBucketToken("production", "main", "toaba_bkt_...");
+```
+
+Every set of the bucket then sends it. A read without a valid token throws a `ToabaException` whose
+code is `unauthenticated`. The token goes only to Toaba, not to the stored file a download is
+redirected to. In the browser, add the header `Authorization: Bearer <token>` to the request for a
+`GetUrl` URL.
+
+> [!WARNING]
+> A token shipped in a build can be extracted from it. A private bucket keeps its content from the
+> public and from scrapers, not from someone who unpacks the game.
 
 ## Addressables
 

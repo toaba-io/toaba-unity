@@ -27,6 +27,12 @@ namespace Toaba.Tests
         /// <summary>Runs once, after the next manifest is answered.</summary>
         public Action AfterManifest;
 
+        /// <summary>
+        /// When set, the bucket is private: its routes need this token, and the stored objects refuse
+        /// a request that carries one, as object storage does with a signed URL.
+        /// </summary>
+        public string Token;
+
         /// <summary>How many of the next object requests answer 503.</summary>
         public int FailingObjects;
 
@@ -71,8 +77,13 @@ namespace Toaba.Tests
             var path = Uri.UnescapeDataString(request.Target.Split('?')[0]);
             if (Elsewhere.TryGetValue(path, out var file))
                 return new TestServer.Response { Status = 200, Body = file };
+            var authorization = request.Headers.TryGetValue("Authorization", out var sent) ? sent : null;
             if (path.StartsWith("/objects/"))
-                return Object(objects[path.Substring("/objects/".Length)], request);
+                return Token != null && authorization != null
+                    ? TestServer.Response.Text(400, "<Error><Code>InvalidArgument</Code></Error>")
+                    : Object(objects[path.Substring("/objects/".Length)], request);
+            if (Token != null && authorization != "Bearer " + Token)
+                return TestServer.Response.Text(401, "{\"error\":\"unauthenticated\"}");
 
             var parts = path.Substring(Tags.Length).Split(new[] { '/' }, 3);
             if (!releases.TryGetValue(parts[0], out var release))

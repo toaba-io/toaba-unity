@@ -136,6 +136,24 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public void A_private_buckets_token_goes_only_to_that_buckets_urls()
+        {
+            ToabaClient.Shared.Content.SetBucketToken("production", "main", "toaba_bkt_1");
+            ContentPath.Install(manager);
+            using var ours = UnityWebRequest.Get(Url);
+            using var otherBucket = UnityWebRequest.Get(Url.Replace("/buckets/main/", "/buckets/mainland/"));
+            using var theirs = UnityWebRequest.Get("https://example.com/hello.bundle");
+
+            manager.WebRequestOverride(ours);
+            manager.WebRequestOverride(otherBucket);
+            manager.WebRequestOverride(theirs);
+
+            Assert.That(ours.GetRequestHeader("Authorization"), Is.EqualTo("Bearer toaba_bkt_1"));
+            Assert.That(otherBucket.GetRequestHeader("Authorization"), Is.Null.Or.Empty);
+            Assert.That(theirs.GetRequestHeader("Authorization"), Is.Null.Or.Empty);
+        }
+
+        [Test]
         public async Task A_bundle_that_isnt_on_the_device_is_downloaded_once_and_loaded_from_its_file()
         {
             ContentPath.Install(manager);

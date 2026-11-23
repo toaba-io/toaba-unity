@@ -173,6 +173,43 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task A_private_bucket_is_read_with_its_token_which_isnt_sent_to_the_stored_files()
+        {
+            backend.Token = "toaba_bkt_1";
+            backend.Release("latest", ("a", "aaaa"), ("resumed", "0123456789"));
+            StartedDownload("0123456789", "0123");
+            content.SetBucketToken("production", "main", "toaba_bkt_1");
+
+            await set.DownloadAsync();
+
+            Assert.That(Read(set, "a"), Is.EqualTo("aaaa"));
+            Assert.That(Read(set, "resumed"), Is.EqualTo("0123456789"));
+            var toToaba = backend.Server.Requests.Where(request => request.Path.StartsWith(ContentBackend.Tags)).ToArray();
+            Assert.That(toToaba, Has.Length.EqualTo(3));
+            Assert.That(toToaba.Select(request => request.Headers["Authorization"]), Is.All.EqualTo("Bearer toaba_bkt_1"));
+            Assert.That(backend.ObjectRequests().Select(request => request.Headers.ContainsKey("Authorization")), Is.All.False);
+            Assert.That(backend.ObjectRequests("0123456789").Single().Headers["Range"], Is.EqualTo("bytes=4-"));
+        }
+
+        [Test]
+        public async Task A_private_bucket_read_without_a_valid_token_is_unauthenticated()
+        {
+            backend.Token = "toaba_bkt_1";
+            backend.Release("latest", ("a", "aaaa"));
+
+            var manifest = await Expect.Throws<ToabaException>(async () => await set.CheckAsync());
+
+            content.SetBucketToken("production", "main", "toaba_bkt_1");
+            backend.AfterManifest = () => backend.Token = "toaba_bkt_2";
+            var file = await Expect.Throws<ToabaException>(async () => await set.DownloadAsync());
+
+            Assert.That((manifest.Code, manifest.Status), Is.EqualTo((ErrorCodes.Unauthenticated, 401)));
+            Assert.That((file.Code, file.Status), Is.EqualTo((ErrorCodes.Unauthenticated, 401)));
+            Assert.That(waits, Is.Empty);
+            Assert.That(backend.ObjectRequests(), Is.Empty);
+        }
+
+        [Test]
         public async Task A_download_the_disk_has_no_room_for_is_refused_before_it_starts()
         {
             backend.Release("latest", ("a", "aaaa"));

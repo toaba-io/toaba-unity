@@ -17,6 +17,7 @@ namespace Toaba
         readonly ApiClient api;
         readonly ContentStore store;
         readonly Dictionary<string, ContentSet> sets = new Dictionary<string, ContentSet>();
+        readonly Dictionary<string, string> tokens = new Dictionary<string, string>();
 
         internal ContentService(string appId, ApiClient api, string folder = null, Func<string, long?> freeSpace = null)
         {
@@ -30,13 +31,25 @@ namespace Toaba
         /// <summary>The files of a bucket's tag, such as <c>Set("production", "main", "latest")</c>.</summary>
         public ContentSet Set(string environment, string bucket, string tag)
         {
-            var path = $"/v1/content/apps/{Uri.EscapeDataString(appId)}"
-                + $"/environments/{Escaped(environment, nameof(environment))}"
-                + $"/buckets/{Escaped(bucket, nameof(bucket))}"
-                + $"/tags/{Escaped(tag, nameof(tag))}";
+            var bucketPath = BucketPath(environment, bucket);
+            var path = bucketPath + $"/tags/{Escaped(tag, nameof(tag))}";
             if (!sets.TryGetValue(path, out var set))
-                sets[path] = set = new ContentSet(api, store, path);
+                sets[path] = set = new ContentSet(
+                    api, store, path, () => tokens.TryGetValue(bucketPath, out var token) ? token : null);
             return set;
+        }
+
+        /// <summary>
+        /// Gives the token, such as <c>toaba_bkt_...</c>, that reads a private bucket. Every set of
+        /// the bucket sends it from then on; null stops sending it.
+        /// </summary>
+        public void SetBucketToken(string environment, string bucket, string token)
+        {
+            var path = BucketPath(environment, bucket);
+            if (string.IsNullOrWhiteSpace(token))
+                tokens.Remove(path);
+            else
+                tokens[path] = token.Trim();
         }
 
         /// <summary>
@@ -50,7 +63,18 @@ namespace Toaba
             await store.InTurn(() => Task.Run(() => store.Evict(open)), cancellation);
         }
 
-        internal void AddKey(UnityWebRequest request) => api.AddKey(request);
+        internal void AddKey(UnityWebRequest request)
+        {
+            api.AddKey(request);
+            foreach (var bucket in tokens)
+                if (request.url.StartsWith(api.Url(bucket.Key) + "/", StringComparison.Ordinal))
+                    request.SetRequestHeader("Authorization", "Bearer " + bucket.Value);
+        }
+
+        string BucketPath(string environment, string bucket) =>
+            $"/v1/content/apps/{Uri.EscapeDataString(appId)}"
+            + $"/environments/{Escaped(environment, nameof(environment))}"
+            + $"/buckets/{Escaped(bucket, nameof(bucket))}";
 
         static string Escaped(string value, string name) => Uri.EscapeDataString(ToabaClient.Required(value, name));
     }

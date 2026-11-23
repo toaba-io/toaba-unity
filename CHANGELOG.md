@@ -2,6 +2,8 @@
 
 ## 0.2.0
 
+- `Toaba.Content.SetBucketToken` reads a private bucket with one of its tokens, also for
+  Addressables. A read without a valid token throws `unauthenticated`.
 - Errors follow the API's one shape, `{"error": code}`, also for a request Toaba can't parse, an
   unknown route or a failure on its side; `ToabaException.Status` now reads 400 for
   `validation_failed`, `last_identity`, `email_conflict` and `not_anonymous`, and 503 for a busy
