@@ -1,21 +1,15 @@
-using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
-using Newtonsoft.Json;
 using Toaba.Http;
 using UnityEngine.Scripting;
 
 namespace Toaba
 {
-    // The files of a release, as Toaba lists them and as a set keeps them on the device. A set's
-    // record of other data adds its own fields, and the files it lists are kept from eviction.
+    // The files of a release, as Toaba lists them and as a set keeps them on the device.
     [Preserve]
-    internal class Manifest
+    internal sealed class Manifest
     {
         const int KnownFormat = 1;
-        static readonly Regex Hash = new Regex("^[0-9a-f]{64}\\z");
 
         public int Format;
         public ManifestEntry[] Entries;
@@ -25,11 +19,9 @@ namespace Toaba
 
         Dictionary<string, ManifestEntry> byPath;
 
-        // A hash names a file on the device, so one that isn't a hash is refused.
-        protected virtual bool IsValid => Entries != null && Entries.All(entry =>
-            entry?.Path != null && entry.SizeBytes >= 0 && IsSha256(entry.Sha256));
+        bool IsValid => Entries != null && Entries.All(entry => entry?.Path != null && entry.IsValid());
 
-        public static bool IsSha256(string value) => value != null && Hash.IsMatch(value);
+        public IEnumerable<string> Hashes() => Entries.Select(entry => entry.Sha256);
 
         public static Manifest Read(ApiResponse response)
         {
@@ -43,21 +35,9 @@ namespace Toaba
             return manifest;
         }
 
-        /// <summary>The manifest saved in <paramref name="file"/>, or null when there's none to read.</summary>
-        public static Manifest Load(string file) => Load<Manifest>(file);
-
-        public static T Load<T>(string file) where T : Manifest
-        {
-            try
-            {
-                var manifest = File.Exists(file) ? Json.Deserialize<T>(File.ReadAllText(file)) : null;
-                return manifest?.Format == KnownFormat && manifest.IsValid ? manifest : null;
-            }
-            catch (Exception error) when (error is IOException || error is JsonException || error is UnauthorizedAccessException)
-            {
-                return null;
-            }
-        }
+        /// <summary>A manifest a set saved, or null when it isn't one this SDK reads.</summary>
+        public static Manifest Checked(Manifest manifest) =>
+            manifest?.Format == KnownFormat && manifest.IsValid ? manifest : null;
 
         /// <summary>The entry of a path, or null when the release doesn't have it.</summary>
         public ManifestEntry Find(string path)
@@ -70,15 +50,13 @@ namespace Toaba
             }
             return byPath.TryGetValue(path, out var found) ? found : null;
         }
-
-        public void Save(string file) => File.WriteAllText(file, Json.Serialize(this));
     }
 
     [Preserve]
-    internal sealed class ManifestEntry
+    internal sealed class ManifestEntry : StoredFile
     {
         public string Path;
-        public string Sha256;
-        public long SizeBytes;
+
+        public override string Label() => Path;
     }
 }

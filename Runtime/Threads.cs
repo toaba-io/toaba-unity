@@ -1,17 +1,29 @@
 using System;
 using System.Threading.Tasks;
+#if !UNITY_EDITOR && UNITY_WEBGL
+using UnityEngine;
+#endif
 
 namespace Toaba
 {
+    // Work that would stall a frame runs off the main thread, or on it in the browser, which has
+    // no threads and pauses it for a frame now and then instead.
     internal static class Threads
     {
-        /// <summary>Runs work off the main thread, or on it in the browser, which has no threads.</summary>
-        public static Task<T> Run<T>(Func<T> work)
+        public static Task<T> Run<T>(Func<T> work) => RunAsync(() => Task.FromResult(work()));
+
+        public static Task Run(Action work) => Run(() =>
+        {
+            work();
+            return true;
+        });
+
+        public static Task<T> RunAsync<T>(Func<Task<T>> work)
         {
 #if !UNITY_EDITOR && UNITY_WEBGL
             try
             {
-                return Task.FromResult(work());
+                return work();
             }
             catch (Exception error)
             {
@@ -22,10 +34,18 @@ namespace Toaba
 #endif
         }
 
-        public static Task Run(Action work) => Run(() =>
+        /// <summary>In the browser, waits for the next frame; elsewhere, returns at once.</summary>
+        public static Task Pause()
         {
-            work();
-            return true;
-        });
+#if !UNITY_EDITOR && UNITY_WEBGL
+            return NextFrameAsync();
+#else
+            return Task.CompletedTask;
+#endif
+        }
+
+#if !UNITY_EDITOR && UNITY_WEBGL
+        static async Task NextFrameAsync() => await Awaitable.NextFrameAsync();
+#endif
     }
 }

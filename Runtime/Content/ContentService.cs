@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using System.Threading.Tasks;
 using Toaba.Http;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -15,7 +14,7 @@ namespace Toaba
     {
         readonly string appId;
         readonly ApiClient api;
-        readonly ContentStore store;
+        readonly HashStore store;
         readonly Dictionary<string, ContentSet> sets = new Dictionary<string, ContentSet>();
         readonly Dictionary<string, string> tokens = new Dictionary<string, string>();
 
@@ -23,7 +22,7 @@ namespace Toaba
         {
             this.appId = appId;
             this.api = api;
-            store = new ContentStore(
+            store = new HashStore(
                 folder ?? Path.Combine(Application.persistentDataPath, "Toaba", "Content", appId),
                 freeSpace ?? Disk.FreeSpace);
         }
@@ -58,9 +57,18 @@ namespace Toaba
         /// </summary>
         public async Awaitable RemoveUnusedSetsAsync(CancellationToken cancellation = default)
         {
-            ContentStore.RequireFiles();
+            RequireFiles();
             var open = sets.Values.Select(set => set.Key).ToArray();
-            await store.InTurn(() => Task.Run(() => store.Evict(open)), cancellation);
+            await store.InTurn(() => Threads.Run(() => store.Evict(open)), cancellation);
+        }
+
+        /// <summary>Content is downloaded to files, which a game in the browser keeps in memory.</summary>
+        internal static void RequireFiles()
+        {
+#if !UNITY_EDITOR && UNITY_WEBGL
+            throw new NotSupportedException(
+                "Content isn't downloaded in the browser, where files are held in memory. Load it from ContentSet.GetUrl.");
+#endif
         }
 
         internal void AddKey(UnityWebRequest request)

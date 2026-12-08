@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using UnityEngine;
 using static Toaba.Tests.GameDataBackend;
 
 namespace Toaba.Tests
@@ -15,6 +16,7 @@ namespace Toaba.Tests
         List<TimeSpan> waits;
         List<string> warnings;
         GameDataService gameData;
+        GameObject host;
 
         [SetUp]
         public void SetUp()
@@ -26,12 +28,26 @@ namespace Toaba.Tests
         }
 
         [TearDown]
-        public void TearDown() => backend.Dispose();
+        public void TearDown()
+        {
+            backend.Dispose();
+            if (host != null)
+                UnityEngine.Object.DestroyImmediate(host);
+        }
 
         // A new service over the same folder, as after the game restarts.
-        void Launch(string gameVersion = "1.4.0") =>
+        void Launch(string gameVersion = "1.4.0", AppLifecycle lifecycle = null) =>
             gameData = new GameDataService(
-                "app_1", backend.Api(waits), "production", backend.Folder, gameVersion, warnings.Add, _ => null);
+                "app_1", backend.Api(waits), "production", backend.Folder, gameVersion, warnings.Add, _ => null, lifecycle);
+
+        // Loads a first deploy of the parts, then forgets the requests that took.
+        async Task LoadedAsync(params (long Template, int Part, Dictionary<string, object>[] Instances)[] parts)
+        {
+            backend.Deploy("change_1", parts);
+            await gameData.LoadAsync();
+            await gameData.CheckAsync();
+            backend.Server.ClearRequests();
+        }
 
         static (long Template, int Part, Dictionary<string, object>[] Instances) Part(
             long template, int part, params Dictionary<string, object>[] instances) => (template, part, instances);
@@ -97,17 +113,14 @@ namespace Toaba.Tests
         [Test]
         public async Task A_new_deploy_downloads_only_its_changed_part_and_is_used_from_the_next_launch_or_ApplyAsync()
         {
-            backend.Deploy("change_1", Part(2, 0, Hero(1, "Aria")), Part(2, 1, Hero(1001, "Cid")));
-            await gameData.LoadAsync();
-            await gameData.CheckAsync();
+            await LoadedAsync(Part(2, 0, Hero(1, "Aria")), Part(2, 1, Hero(1001, "Cid")));
             var downloads = 0;
             gameData.UpdateDownloaded += () => downloads++;
-            var before = backend.ObjectRequests().Length;
 
             backend.Deploy("change_2", Part(2, 0, Hero(1, "Aria")), Part(2, 1, Hero(1001, "Cid II")));
             await gameData.CheckAsync();
 
-            var fetched = backend.ObjectRequests().Skip(before).Select(request => request.Path).ToArray();
+            var fetched = backend.ObjectRequests().Select(request => request.Path).ToArray();
             Assert.That(fetched, Has.Length.EqualTo(2));
             Assert.That(fetched, Does.Contain("/objects/" + backend.Parts[(2, 1)]));
             Assert.That((downloads, gameData.HasUpdate), Is.EqualTo((1, true)));
@@ -136,9 +149,7 @@ namespace Toaba.Tests
         [Test]
         public async Task A_file_gone_during_a_download_restarts_it_from_the_bookmarks_new_deploy()
         {
-            backend.Deploy("change_1", Part(2, 0, Hero(1, "Aria")));
-            await gameData.LoadAsync();
-            await gameData.CheckAsync();
+            await LoadedAsync(Part(2, 0, Hero(1, "Aria")));
             backend.Deploy("change_2", Part(2, 0, Hero(1, "Aria II")));
             var gone = backend.Parts[(2, 0)];
             backend.AfterBookmark = () =>
@@ -173,6 +184,52 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task A_part_download_that_stopped_resumes_where_it_stopped()
+        {
+            backend.Deploy("change_1", Part(2, 0, Hero(1, "Aria")));
+            var sha256 = backend.Parts[(2, 0)];
+            Directory.CreateDirectory(Path.Combine(backend.Folder, "files"));
+            File.WriteAllBytes(Path.Combine(backend.Folder, "files", sha256 + ".part"), backend.Object(sha256).Take(10).ToArray());
+
+            await gameData.LoadAsync();
+
+            Assert.That(backend.ObjectRequests(sha256).Single().Headers["Range"], Is.EqualTo("bytes=10-"));
+            Assert.That(Names(2), Is.EqualTo(new[] { "Aria" }));
+        }
+
+        [Test]
+        public async Task A_file_that_fails_to_download_is_tried_again()
+        {
+            backend.Deploy("change_1", Part(2, 0, Hero(1, "Aria")));
+            backend.FailingObjects = 2;
+
+            await gameData.LoadAsync();
+
+            Assert.That(waits, Is.EqualTo(new[] { TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2) }));
+            Assert.That(Names(2), Is.EqualTo(new[] { "Aria" }));
+        }
+
+        [Test]
+        public async Task Returning_to_the_game_checks_for_a_new_deploy()
+        {
+            host = new GameObject("Toaba");
+            var lifecycle = host.AddComponent<AppLifecycle>();
+            Launch(lifecycle: lifecycle);
+            await LoadedAsync(Part(2, 0, Hero(1, "Aria")));
+            var downloaded = new TaskCompletionSource<bool>();
+            gameData.UpdateDownloaded += () => downloaded.TrySetResult(true);
+
+            backend.Deploy("change_2", Part(2, 0, Hero(1, "Aria II")));
+            lifecycle.Changed(false);
+            lifecycle.Changed(true);
+
+            Assert.That(await Task.WhenAny(downloaded.Task, Task.Delay(TimeSpan.FromSeconds(10))), Is.SameAs(downloaded.Task));
+            Assert.That(backend.BookmarkRequests(), Has.Length.EqualTo(1));
+            Assert.That(await gameData.ApplyAsync(), Is.True);
+            Assert.That(Names(2), Is.EqualTo(new[] { "Aria II" }));
+        }
+
+        [Test]
         public async Task A_build_below_the_minimum_version_keeps_the_data_it_has()
         {
             backend.MinClientVersion = "1.5";
@@ -189,10 +246,10 @@ namespace Toaba.Tests
             await gameData.CheckAsync();
             backend.MinClientVersion = "1.5";
             backend.Deploy("change_3", Part(2, 0, Hero(1, "Aria III")));
-            var before = backend.ObjectRequests().Length;
+            backend.Server.ClearRequests();
             await gameData.CheckAsync();
 
-            Assert.That(backend.ObjectRequests(), Has.Length.EqualTo(before));
+            Assert.That(backend.ObjectRequests(), Is.Empty);
             Assert.That(gameData.HasUpdate, Is.False);
             Assert.That(gameData.Snapshot.Change, Is.EqualTo("change_2"));
         }
@@ -210,15 +267,15 @@ namespace Toaba.Tests
         }
 
         [Test]
-        public void Values_read_as_their_type_and_another_type_reads_as_null_with_one_warning_per_template_and_parameter()
+        public async Task Values_read_as_their_type_and_another_type_reads_as_null_with_one_warning_per_template_and_parameter()
         {
             const string part = @"{""format"":1,""instances"":[
                 {""a1s2d3f4"":[16,18],""b0"":true,""d0"":2.5,""h1"":""0001-01-01T00:00:00Z"",""h2"":""2026-11-15T10:42:07.123456+00:00"",
                  ""id"":15,""k3x9ab2f"":""Axe"",""m5"":30,""p0q7m1zt"":""c0mm0n01"",""w8e2r5ty"":16,""x0"":4,""big"":5000000000,
                  ""z9x8c7v6"":{""b5n4m3q2"":40},""l0"":[{""b5n4m3q2"":1},{""b5n4m3q2"":""two""}]},
                 {""id"":16,""k3x9ab2f"":7,""z9x8c7v6"":{""b5n4m3q2"":""forty""}}],""part"":0,""template"":12}";
-            var rows = GameDataSnapshot.ReadPart(
-                new StringReader(part), 12, 0, new GameDataWarnings(warnings.Add), new Dictionary<string, string>());
+            var rows = new List<GameDataRow>();
+            await GameDataSnapshot.ReadPartAsync(new StringReader(part), 12, 0, new GameDataLog(warnings.Add), rows);
             var axe = rows[0];
 
             Assert.That(axe.Number, Is.EqualTo(15));

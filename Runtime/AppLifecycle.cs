@@ -26,7 +26,7 @@ namespace Toaba
 
         void OnApplicationFocus(bool focused) => Changed(focused);
 
-        void Changed(bool active)
+        internal void Changed(bool active)
         {
             if (!active)
                 InForeground = false;

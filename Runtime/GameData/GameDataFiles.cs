@@ -1,5 +1,5 @@
 using System;
-using System.Globalization;
+using System.Collections.Generic;
 using System.Linq;
 using Newtonsoft.Json;
 using Toaba.Http;
@@ -11,17 +11,19 @@ namespace Toaba
     [Preserve]
     internal sealed class GameDataBookmark
     {
-        public string Id;
         public GameDataChange Change;
         public string MinClientVersion;
-        public GameDataFile Manifest;
+        public StoredFile Manifest;
+
+        [JsonIgnore]
+        public DateTimeOffset DeployTime;
 
         public static GameDataBookmark Read(ApiResponse response)
         {
             var bookmark = response.Data<GameDataBookmark>();
-            if (bookmark?.Change?.Id == null || GameDataRecord.Time(bookmark.Change.DeployTime) == null
-                || !(bookmark.Manifest?.IsValid ?? false))
+            if (!(Json.Time(bookmark?.Change?.DeployTime) is { } deployTime) || !(bookmark.Manifest?.IsValid() ?? false))
                 throw new ToabaException(ErrorCodes.UnexpectedResponse, "Couldn't read the game data's bookmark.");
+            bookmark.DeployTime = deployTime;
             return bookmark;
         }
     }
@@ -29,29 +31,21 @@ namespace Toaba
     [Preserve]
     internal sealed class GameDataChange
     {
-        public string Id;
         public string DeployTime;
-    }
-
-    [Preserve]
-    internal sealed class GameDataFile
-    {
-        public string Sha256;
-        public long SizeBytes;
-
-        public bool IsValid => Manifest.IsSha256(Sha256) && SizeBytes >= 0;
     }
 
     // A deploy's manifest file: the parts of each template's instances.
     [Preserve]
     internal sealed class GameDataManifest
     {
-        public const int KnownFormat = 1;
+        const int KnownFormat = 1;
 
         public int Format;
         public string Change;
         public GameDataTemplate[] Templates;
-        public GameDataFile Definitions;
+        public StoredFile Definitions;
+
+        public IEnumerable<StoredFile> Parts() => Templates.SelectMany(template => template.Parts);
 
         public static GameDataManifest Read(string json)
         {
@@ -64,15 +58,19 @@ namespace Toaba
             {
                 throw Unreadable();
             }
-            if (manifest?.Format != KnownFormat)
-                throw UpdateSdk();
-            var valid = manifest.Change != null && (manifest.Definitions?.IsValid ?? false) && manifest.Templates != null
-                && manifest.Templates.All(template => template?.Parts != null && template.Parts.All(part => part?.IsValid ?? false));
+            RequireFormat(manifest?.Format);
+            var valid = manifest.Change != null && (manifest.Definitions?.IsValid() ?? false) && manifest.Templates != null
+                && manifest.Templates.All(template => template?.Parts != null && template.Parts.All(part => part?.IsValid() ?? false));
             return valid ? manifest : throw Unreadable();
         }
 
-        public static ToabaException UpdateSdk() => new ToabaException(
-            ErrorCodes.UnexpectedResponse, "This version of the SDK can't read the game data. Update the SDK.");
+        /// <summary>Refuses the files of a format this SDK can't read.</summary>
+        public static void RequireFormat(long? format)
+        {
+            if (format != KnownFormat)
+                throw new ToabaException(
+                    ErrorCodes.UnexpectedResponse, "This version of the SDK can't read the game data. Update the SDK.");
+        }
 
         public static ToabaException Unreadable() => new ToabaException(ErrorCodes.UnexpectedResponse, "Couldn't read the game data.");
     }
@@ -85,32 +83,23 @@ namespace Toaba
     }
 
     [Preserve]
-    internal sealed class GameDataPartFile
+    internal sealed class GameDataPartFile : StoredFile
     {
         public int Part;
-        public int Count;
-        public string Sha256;
-        public long SizeBytes;
-
-        public bool IsValid => Manifest.IsSha256(Sha256) && SizeBytes >= 0;
     }
 
-    // A deploy on the device: the files it uses, its manifest first, and what the bookmark said of it.
+    // A deploy on the device: its manifest and when it was deployed.
     [Preserve]
-    internal sealed class GameDataRecord : Manifest
+    internal sealed class GameDataRecord
     {
-        public string Change;
-        public string DeployTime;
-        public string ManifestSha256;
-        public string DefinitionsSha256;
+        public StoredFile ManifestFile;
+        public DateTimeOffset DeployTime;
 
-        protected override bool IsValid => base.IsValid && Change != null && Time(DeployTime) != null
-            && IsSha256(ManifestSha256) && IsSha256(DefinitionsSha256);
+        /// <summary>The manifest, once read.</summary>
+        [JsonIgnore]
+        public GameDataManifest Manifest;
 
-        public static DateTimeOffset? Time(string text) =>
-            DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var time)
-                ? time
-                : (DateTimeOffset?)null;
+        /// <summary>The hashes of the deploy's files, once its manifest is read.</summary>
+        public IEnumerable<string> Hashes() => Manifest.Parts().Prepend(ManifestFile).Select(file => file.Sha256);
     }
 }

@@ -23,6 +23,12 @@ namespace Toaba.Http
         const int ErrorBytesMax = 64 * 1024;
         static readonly TimeSpan RateLimitWaitMax = TimeSpan.FromSeconds(10);
 
+#if !UNITY_EDITOR && UNITY_WEBGL
+        static readonly bool InBrowser = true;
+#else
+        static readonly bool InBrowser = false;
+#endif
+
         readonly string baseUrl;
         readonly string apiKey;
         readonly Func<TimeSpan, CancellationToken, Awaitable> wait;
@@ -55,6 +61,14 @@ namespace Toaba.Http
         }
 
         public double Realtime => realtime();
+
+        /// <summary>Whether a download can resume where it stopped. In the browser a Range header needs a preflight.</summary>
+        public static bool CanResume => !InBrowser;
+
+        // In the browser, a download, ours or another library's, carries the key in the
+        // query: the browser then sends no preflight, and doesn't carry the key through a redirect
+        // to the stored file.
+        static bool KeyInQuery(bool download) => InBrowser && download;
 
         static string DefaultUrl()
         {
@@ -125,14 +139,9 @@ namespace Toaba.Http
             string path, string file, Action<long> progress, string accessToken, CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();
-#if !UNITY_EDITOR && UNITY_WEBGL
-            // A Range header would make the browser send a preflight, so a download starts over.
-            if (accessToken == null)
-                File.Delete(file);
-#endif
             var offset = File.Exists(file) ? new FileInfo(file).Length : 0;
             using var web = accessToken == null
-                ? FileRequest(path, file)
+                ? Request("GET", path, null, null, new DownloadHandlerFile(file, true))
                 : new UnityWebRequest(
                     await RedirectAsync(path, accessToken, cancellation), "GET", new DownloadHandlerFile(file, true), null);
             // Unity's timeout is for the whole request, so a stalled download is timed here.
@@ -169,11 +178,8 @@ namespace Toaba.Http
             if (answer == null)
                 throw new ToabaException(ErrorCodes.NetworkError, $"Couldn't reach Toaba: {web.error}");
             if (offset > 0 && (status == 200 || status == 416))
-            {
-                File.Delete(file);
                 throw new ToabaException(
                     ErrorCodes.UnexpectedResponse, $"The download of {path} couldn't resume ({status}).", status);
-            }
             throw ReadError(web, answer);
         }
 
@@ -198,18 +204,6 @@ namespace Toaba.Http
             throw ReadError(web, web.downloadHandler.text);
         }
 
-        // In the browser the key goes in the query, so the browser sends no preflight and doesn't
-        // carry the key through the redirect.
-        UnityWebRequest FileRequest(string path, string file)
-        {
-#if !UNITY_EDITOR && UNITY_WEBGL
-            return new UnityWebRequest(
-                BrowserUrl(path, Array.Empty<(string, string)>()), "GET", new DownloadHandlerFile(file, true), null);
-#else
-            return Request("GET", path, null, null, new DownloadHandlerFile(file, true));
-#endif
-        }
-
         public Awaitable WaitAsync(TimeSpan duration, CancellationToken cancellation) => wait(duration, cancellation);
 
         public string Url(string path) => baseUrl + path;
@@ -219,12 +213,10 @@ namespace Toaba.Http
         {
             if (!web.url.StartsWith(baseUrl + "/", StringComparison.Ordinal))
                 return;
-#if !UNITY_EDITOR && UNITY_WEBGL
-            // In the query the browser sends no preflight, and doesn't carry the key to the stored file.
-            web.url += (web.url.Contains("?") ? "&" : "?") + QueryString(new[] { ("apikey", apiKey) });
-#else
-            web.SetRequestHeader("apikey", apiKey);
-#endif
+            if (KeyInQuery(download: true))
+                web.url += (web.url.Contains("?") ? "&" : "?") + QueryString(new[] { ("apikey", apiKey) });
+            else
+                web.SetRequestHeader("apikey", apiKey);
         }
 
         // A page the browser opens can't send headers, so the key goes in the query.
@@ -246,11 +238,14 @@ namespace Toaba.Http
             string method, string path, byte[] json, string accessToken, DownloadHandler download = null)
         {
             var upload = json == null ? null : new UploadHandlerRaw(json);
-            var web = new UnityWebRequest(baseUrl + path, method, download ?? new DownloadHandlerBuffer(), upload);
+            var keyInQuery = KeyInQuery(download: download != null);
+            var url = keyInQuery ? BrowserUrl(path, Array.Empty<(string, string)>()) : baseUrl + path;
+            var web = new UnityWebRequest(url, method, download ?? new DownloadHandlerBuffer(), upload);
             web.timeout = TimeoutSeconds;
             foreach (var header in headers)
                 web.SetRequestHeader(header.Key, header.Value);
-            web.SetRequestHeader("apikey", apiKey);
+            if (!keyInQuery)
+                web.SetRequestHeader("apikey", apiKey);
             if (download == null)
                 web.SetRequestHeader("Accept", "application/json");
             if (json != null)

@@ -66,6 +66,13 @@ namespace Toaba.Tests
             }
         }
 
+        /// <summary>Forgets the requests received so far.</summary>
+        public void ClearRequests()
+        {
+            lock (requests)
+                requests.Clear();
+        }
+
         public void Dispose() => listener.Close();
 
         void Serve()

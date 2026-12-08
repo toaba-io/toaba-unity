@@ -76,7 +76,7 @@ namespace Toaba
         T Mismatch<T>(string expected)
         {
             if (value != null)
-                row?.Warn(parameterId, $"holds {Describe(value)} where {expected} was expected");
+                row?.Warn(parameterId, expected, Describe(value));
             return default;
         }
 

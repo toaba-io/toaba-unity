@@ -15,29 +15,32 @@ namespace Toaba
     public sealed class ContentSet
     {
         readonly ApiClient api;
-        readonly ContentStore store;
+        readonly HashStore store;
+        readonly FileFetch fetch;
         readonly string tagPath;
         readonly Func<string> token;
+        readonly SharedTask<Manifest> refreshing;
         Manifest current; // the downloaded release's
         Manifest latest; // the newest seen
         Manifest pending; // the one on disk as pending
-        Task<Manifest> refreshing;
 
         internal string Key { get; }
 
         /// <summary>The URL that a file's path is added to.</summary>
         internal string FilesUrl => api.Url(tagPath + "/files");
 
-        internal ContentSet(ApiClient api, ContentStore store, string tagPath, Func<string> token)
+        internal ContentSet(ApiClient api, HashStore store, string tagPath, Func<string> token)
         {
             this.api = api;
             this.store = store;
             this.tagPath = tagPath;
             this.token = token;
+            fetch = new FileFetch(api, store, file => FilePath(((ManifestEntry)file).Path), token);
+            refreshing = new SharedTask<Manifest>(RefreshOnceAsync);
             Key = Crypto.Hex(Crypto.Sha256(tagPath));
             store.Open(Key);
-            current = Manifest.Load(store.Current(Key));
-            pending = Manifest.Load(store.Pending(Key));
+            current = Manifest.Checked(store.Load<Manifest>(Key, pending: false));
+            pending = Manifest.Checked(store.Load<Manifest>(Key, pending: true));
             latest = pending ?? current;
         }
 
@@ -54,7 +57,7 @@ namespace Toaba
         /// </summary>
         public bool TryGetLocalPath(string path, out string localPath)
         {
-            ContentStore.RequireFiles();
+            ContentService.RequireFiles();
             var entry = Local(current, path);
             localPath = entry == null ? null : store.Stored(entry.Sha256);
             return entry != null;
@@ -66,7 +69,7 @@ namespace Toaba
         /// </summary>
         internal bool TryHoldLocalPath(string path, out string localPath)
         {
-            ContentStore.RequireFiles();
+            ContentService.RequireFiles();
             var entry = Local(current, path) ?? (latest == current ? null : Local(latest, path));
             localPath = entry == null ? null : store.Stored(entry.Sha256);
             if (entry != null)
@@ -85,7 +88,7 @@ namespace Toaba
         public async Awaitable<string> GetLocalPathAsync(
             string path, IProgress<ContentProgress> progress = null, CancellationToken cancellation = default)
         {
-            ContentStore.RequireFiles();
+            ContentService.RequireFiles();
             return await store.Guarded(() => DownloadFileAsync(path, progress, cancellation));
         }
 
@@ -93,9 +96,9 @@ namespace Toaba
         /// <param name="pathPrefix">Counts only the paths that start with it.</param>
         public async Awaitable<ContentUpdate> CheckAsync(string pathPrefix = null, CancellationToken cancellation = default)
         {
-            ContentStore.RequireFiles();
+            ContentService.RequireFiles();
             var entries = Under(pathPrefix, (await RefreshAsync(cancellation)).Entries);
-            var missing = await Task.Run(() => store.Missing(entries));
+            var missing = await Threads.Run(() => store.Missing(entries));
             return new ContentUpdate(
                 entries.Length,
                 entries.Sum(entry => entry.SizeBytes),
@@ -114,26 +117,26 @@ namespace Toaba
         public async Awaitable DownloadAsync(
             IProgress<ContentProgress> progress = null, string pathPrefix = null, CancellationToken cancellation = default)
         {
-            ContentStore.RequireFiles();
+            ContentService.RequireFiles();
             await store.InTurn(() => DownloadInTurnAsync(progress, pathPrefix, cancellation), cancellation);
         }
 
         /// <summary>Deletes the downloaded files that no set's release has any more.</summary>
         public async Awaitable CleanAsync(CancellationToken cancellation = default)
         {
-            ContentStore.RequireFiles();
-            await store.InTurn(() => Task.Run(() => store.Evict()), cancellation);
+            ContentService.RequireFiles();
+            await store.InTurn(() => Threads.Run(() => store.Evict()), cancellation);
         }
 
         /// <summary>Removes the set from the device, keeping the files other sets use.</summary>
         public async Awaitable RemoveAsync(CancellationToken cancellation = default)
         {
-            ContentStore.RequireFiles();
+            ContentService.RequireFiles();
             await store.InTurn(
                 () =>
                 {
                     current = latest = pending = null;
-                    return Task.Run(() =>
+                    return Threads.Run(() =>
                     {
                         store.Forget(Key);
                         store.Evict();
@@ -144,31 +147,24 @@ namespace Toaba
 
         async Task DownloadInTurnAsync(IProgress<ContentProgress> progress, string pathPrefix, CancellationToken cancellation)
         {
-            Manifest manifest;
-            for (var round = 1; ; round++)
+            var manifest = await fetch.InRoundsAsync(async _ =>
             {
-                manifest = await RefreshAsync(cancellation);
-                await SavePendingAsync(manifest);
-                var missing = await Task.Run(() => store.Missing(Under(pathPrefix, manifest.Entries)));
-                var moved = await FetchAsync(missing.Files, missing.PartBytes, progress, cancellation);
-                if (moved == null)
-                    break;
-                if (round == FileFetch.Rounds)
-                    throw moved;
-                await api.WaitAsync(TimeSpan.FromSeconds(round), cancellation);
-            }
+                var latestManifest = await RefreshAsync(cancellation);
+                await SavePendingAsync(latestManifest);
+                var missing = await Threads.Run(() => store.Missing(Under(pathPrefix, latestManifest.Entries)));
+                return (latestManifest, await fetch.FetchAsync(missing.Files, missing.PartBytes, Report(progress), cancellation));
+            }, cancellation);
             if (manifest == current)
                 return;
-            await Task.Run(() => store.Switch(Key, manifest));
+            await Threads.Run(() => store.Switch(Key, manifest.Hashes(), manifest));
             current = manifest;
             pending = null;
-            await Task.Run(() => store.Evict());
         }
 
         async Task<string> DownloadFileAsync(string path, IProgress<ContentProgress> progress, CancellationToken cancellation)
         {
             var manifest = latest;
-            for (var round = 1; ; round++)
+            return await fetch.InRoundsAsync<string>(async round =>
             {
                 if (round > 1 || manifest?.Find(path) == null)
                     manifest = await RefreshAsync(cancellation);
@@ -176,18 +172,14 @@ namespace Toaba
                     ?? throw new ToabaException(ErrorCodes.NotFound, $"The tag's release has no {path}.");
                 store.Hold(file.Sha256);
                 if (store.Has(file))
-                    return store.Stored(file.Sha256);
+                    return (store.Stored(file.Sha256), null);
                 store.CreateFolders();
                 await SavePendingAsync(manifest);
                 var moved = await store.FewAtATime(
-                    () => FetchAsync(new List<ManifestEntry> { file }, store.PartLength(file), progress, cancellation),
+                    () => fetch.FetchAsync(new StoredFile[] { file }, store.PartLength(file), Report(progress), cancellation),
                     cancellation);
-                if (moved == null)
-                    return store.Stored(file.Sha256);
-                if (round == FileFetch.Rounds)
-                    throw moved;
-                await api.WaitAsync(TimeSpan.FromSeconds(round), cancellation);
-            }
+                return (store.Stored(file.Sha256), moved);
+            }, cancellation);
         }
 
         // A newer manifest than the downloaded release's is saved while its files are fetched.
@@ -196,29 +188,21 @@ namespace Toaba
             if (manifest == current || manifest == pending)
                 return Task.CompletedTask;
             pending = manifest;
-            return Task.Run(() => store.SavePending(Key, manifest));
+            return Threads.Run(() => store.SavePending(Key, manifest.Hashes(), manifest));
         }
 
         // The tag's manifest, from one request for the callers that ask at the same time.
-        async Task<Manifest> RefreshAsync(CancellationToken cancellation)
-        {
-            if (refreshing == null || refreshing.IsCompleted)
-                refreshing = RefreshOnceAsync();
-            var shared = refreshing;
-            await SharedTask.Wait(shared, cancellation);
-            return await shared;
-        }
+        Task<Manifest> RefreshAsync(CancellationToken cancellation) => refreshing.RunAsync(cancellation);
 
         async Task<Manifest> RefreshOnceAsync()
         {
             var known = latest;
             var response = await api.SendAsync("GET", tagPath + "/manifest", accessToken: token(), ifNoneMatch: known?.Etag);
-            return latest = response.Status == 304 ? known : await Task.Run(() => Manifest.Read(response));
+            return latest = response.Status == 304 ? known : await Threads.Run(() => Manifest.Read(response));
         }
 
-        Task<ToabaException> FetchAsync(
-            List<ManifestEntry> files, long done, IProgress<ContentProgress> progress, CancellationToken cancellation) =>
-            FileFetch.FetchAsync(api, store, files, done, file => FilePath(file.Path), token, progress, cancellation);
+        static Action<long, long> Report(IProgress<ContentProgress> progress) =>
+            progress == null ? (Action<long, long>)null : (done, total) => progress.Report(new ContentProgress(done, total));
 
         static ManifestEntry[] Under(string pathPrefix, ManifestEntry[] entries) => pathPrefix == null
             ? entries

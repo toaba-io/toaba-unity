@@ -1,3 +1,5 @@
+using System;
+using System.Globalization;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
@@ -17,6 +19,13 @@ namespace Toaba.Http
         public static string Serialize(object value) => JsonConvert.SerializeObject(value, Settings);
 
         public static T Deserialize<T>(string json) => JsonConvert.DeserializeObject<T>(json ?? "", Settings);
+
+        /// <summary>A time as Toaba writes it, RFC 3339, or null when the text isn't one.</summary>
+        public static DateTimeOffset? Time(string text) =>
+            DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var time)
+                ? time
+                : (DateTimeOffset?)null;
 
         public static JObject TryParseObject(string json)
         {

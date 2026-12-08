@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
@@ -17,9 +16,9 @@ namespace Toaba
         readonly string path;
         readonly ApiClient api;
         readonly string gameVersion;
+        readonly SharedTask<bool> syncing;
         double due;
         int misses; // syncs in a row that left the clock unsynced
-        Task syncing;
         int syncs;
 
         /// <summary>Turned on in the dashboard; advice only. False until the first sync.</summary>
@@ -42,37 +41,41 @@ namespace Toaba
 
         internal ClockService Clock { get; }
 
-        internal bool Syncing => syncing is { IsCompleted: false };
+        internal bool Syncing => syncing.Running;
 
+        /// <param name="lifecycle">The game's, which starts the first sync; none in tests.</param>
         internal StatusService(
-            string appId, ApiClient api, Func<DateTimeOffset> device = null, string gameVersion = null)
+            string appId,
+            ApiClient api,
+            Func<DateTimeOffset> device = null,
+            string gameVersion = null,
+            AppLifecycle lifecycle = null)
         {
             path = $"/v1/apps/{Uri.EscapeDataString(appId)}/status";
             this.api = api;
             this.gameVersion = gameVersion ?? Application.version;
-            Clock = new ClockService(this, api, device);
-            if (Application.isPlaying)
+            syncing = new SharedTask<bool>(async () =>
             {
-                var app = AppLifecycle.Create();
-                app.Resumed += Resume;
-                app.Updated += () => Poll(app.InForeground);
+                await SyncOnceAsync();
+                return true;
+            });
+            Clock = new ClockService(this, api, device);
+            if (lifecycle != null)
+            {
+                lifecycle.Resumed += Resume;
+                lifecycle.Updated += () => Poll(lifecycle.InForeground);
                 SyncInBackground();
             }
         }
 
-        internal async Awaitable SyncAsync(CancellationToken cancellation)
-        {
-            if (!Syncing)
-                syncing = SyncOnceAsync();
-            await SharedTask.Wait(syncing, cancellation);
-        }
+        internal async Awaitable SyncAsync(CancellationToken cancellation) => await syncing.RunAsync(cancellation);
 
         // A sync in flight may have measured the suspension, and on consoles real time may not count
         // it, so start a new one.
         internal void Resume()
         {
             Clock.Resume();
-            syncing = null;
+            syncing.Forget();
             SyncInBackground();
         }
 
@@ -118,22 +121,11 @@ namespace Toaba
             }
         }
 
-        async void SyncInBackground()
-        {
-            try
-            {
-                await SyncAsync(CancellationToken.None);
-            }
-            catch (ToabaException)
-            {
-            }
-        }
+        void SyncInBackground() => SharedTask.RunInBackground(() => syncing.RunAsync());
 
         static DateTimeOffset ServerTime(JObject status) =>
-            DateTimeOffset.TryParse(Field<string>(status, "server_time", null), CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var time)
-                ? time
-                : throw new ToabaException(ErrorCodes.UnexpectedResponse, "Toaba's status had no server_time.");
+            Json.Time(Field<string>(status, "server_time", null))
+            ?? throw new ToabaException(ErrorCodes.UnexpectedResponse, "Toaba's status had no server_time.");
 
         static T Field<T>(JObject status, string name, T fallback) =>
             status?[name] is JValue { Value: T value } ? value : fallback;

@@ -113,9 +113,9 @@ namespace Toaba.Tests
             Assert.That(Read(set, "resumed"), Is.EqualTo("0123456789"));
             Assert.That(Read(set, "whole"), Is.EqualTo("complete"));
             Assert.That(Read(set, "wrong"), Is.EqualTo("right bytes"));
-            Assert.That(backend.ObjectRequests("0123456789").Single().Headers["Range"], Is.EqualTo("bytes=4-"));
-            Assert.That(backend.ObjectRequests("complete"), Is.Empty);
-            Assert.That(backend.ObjectRequests("right bytes").Single().Headers.ContainsKey("Range"), Is.False);
+            Assert.That(backend.ContentRequests("0123456789").Single().Headers["Range"], Is.EqualTo("bytes=4-"));
+            Assert.That(backend.ContentRequests("complete"), Is.Empty);
+            Assert.That(backend.ContentRequests("right bytes").Single().Headers.ContainsKey("Range"), Is.False);
         }
 
         [Test]
@@ -152,7 +152,7 @@ namespace Toaba.Tests
 
             Assert.That(error.Status, Is.EqualTo(503));
             Assert.That(waits.Select(wait => wait.TotalSeconds), Is.EqualTo(new[] { 1, 2, 4 }));
-            Assert.That(backend.ObjectRequests("bbbb"), Has.Length.EqualTo(4));
+            Assert.That(backend.ContentRequests("bbbb"), Has.Length.EqualTo(4));
             // The set stays on the release it has.
             Assert.That(Read(set, "a"), Is.EqualTo("aaaa"));
             Assert.That(set.TryGetLocalPath("b", out _), Is.False);
@@ -188,7 +188,7 @@ namespace Toaba.Tests
             Assert.That(toToaba, Has.Length.EqualTo(3));
             Assert.That(toToaba.Select(request => request.Headers["Authorization"]), Is.All.EqualTo("Bearer toaba_bkt_1"));
             Assert.That(backend.ObjectRequests().Select(request => request.Headers.ContainsKey("Authorization")), Is.All.False);
-            Assert.That(backend.ObjectRequests("0123456789").Single().Headers["Range"], Is.EqualTo("bytes=4-"));
+            Assert.That(backend.ContentRequests("0123456789").Single().Headers["Range"], Is.EqualTo("bytes=4-"));
         }
 
         [Test]
@@ -274,7 +274,7 @@ namespace Toaba.Tests
 
             Assert.That(File.ReadAllText(local), Is.EqualTo("new!"));
             Assert.That(await set.GetLocalPathAsync("kept"), Is.EqualTo(LocalPath(set, "kept")));
-            Assert.That(backend.ObjectRequests("new!"), Has.Length.EqualTo(1));
+            Assert.That(backend.ContentRequests("new!"), Has.Length.EqualTo(1));
             Assert.That(Read(set, "old"), Is.EqualTo("old"));
             Assert.That(set.TryGetLocalPath("new", out _), Is.False);
             var error = await Expect.Throws<ToabaException>(async () => await set.GetLocalPathAsync("unknown"));

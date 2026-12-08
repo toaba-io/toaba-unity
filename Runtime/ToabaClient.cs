@@ -13,6 +13,7 @@ namespace Toaba
         static ToabaClient shared;
 
         readonly ApiClient api;
+        AppLifecycle lifecycle;
         StatusService status;
         ContentService content;
         GameDataService gameData;
@@ -22,7 +23,7 @@ namespace Toaba
         public PlayersService Players { get; }
 
         /// <summary>Created on first use of it or <see cref="Clock"/>, which starts the first sync.</summary>
-        public StatusService Status => status ??= new StatusService(AppId, api);
+        public StatusService Status => status ??= new StatusService(AppId, api, lifecycle: Lifecycle);
 
         public ClockService Clock => Status.Clock;
 
@@ -35,9 +36,12 @@ namespace Toaba
         /// <summary>Created on first use, for the bookmark set in Project Settings → Toaba.</summary>
         internal GameDataService GameData
         {
-            get => gameData ??= new GameDataService(AppId, api, ToabaSettings.Load()?.GameDataBookmark);
+            get => gameData ??= new GameDataService(AppId, api, ToabaSettings.Load()?.GameDataBookmark, lifecycle: Lifecycle);
             set => gameData = value;
         }
+
+        // One for the services, while the game plays.
+        AppLifecycle Lifecycle => lifecycle ??= Application.isPlaying ? AppLifecycle.Create() : null;
 
         public ToabaClient(string appId, string publishableKey)
             : this(Required(appId, nameof(appId)), new ApiClient(Required(publishableKey, nameof(publishableKey))), null)

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 
 namespace Toaba
 {
@@ -31,16 +30,11 @@ namespace Toaba
         }
 
         // Values are a string, a long, a double, a bool, a component's row or an object[] of values.
-        internal void Fill(long number, List<(string Id, object Value)> parameters)
+        internal void Fill(long number, string[] ids, object[] values)
         {
-            parameters.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
-            var filledIds = new string[parameters.Count];
-            var filledValues = new object[parameters.Count];
-            for (var i = 0; i < parameters.Count; i++)
-                (filledIds[i], filledValues[i]) = parameters[i];
             Number = number;
-            ids = filledIds;
-            values = filledValues;
+            this.ids = ids;
+            this.values = values;
         }
 
         /// <summary>The value under the parameter ID, absent when the row has none.</summary>
@@ -55,28 +49,20 @@ namespace Toaba
         {
             var value = Value(parameterId);
             if (value.Absent)
-                Warn(parameterId, "is required and has no value");
+                Warn(parameterId, "a value", null);
             return value;
         }
 
-        internal void Warn(string parameterId, string problem) =>
-            warnings?.Warn(template, (instance ?? this).Number, path == null ? parameterId : path + "." + parameterId, problem);
+        internal void Warn(string parameterId, string expected, string held) =>
+            warnings?.Warn(template, (instance ?? this).Number, path, parameterId, expected, held);
     }
 
-    // Logs a problem with a read once per template and parameter of the deploy the rows belong to.
-    internal sealed class GameDataWarnings
+    // Where reads report a problem with the data.
+    internal abstract class GameDataWarnings
     {
-        readonly Action<string> log;
-        readonly HashSet<(long, string)> logged = new HashSet<(long, string)>();
-
-        public GameDataWarnings(Action<string> log) => this.log = log;
-
-        public void Warn(long template, long instance, string parameter, string problem)
-        {
-            lock (logged)
-                if (!logged.Add((template, parameter)))
-                    return;
-            log?.Invoke($"Game data of template {template}, instance {instance}: parameter {parameter} {problem}.");
-        }
+        /// <param name="path">The component's parameter IDs from the instance, joined by ".", or null.</param>
+        /// <param name="expected">What the read expected, such as "a 32-bit integer".</param>
+        /// <param name="held">What the value holds, such as "a text", or null when a required value is absent.</param>
+        public abstract void Warn(long template, long instance, string path, string parameterId, string expected, string held);
     }
 }
