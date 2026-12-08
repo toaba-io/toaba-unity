@@ -52,3 +52,6 @@ jobs:
         with:
           projectPath: TestProject~
           testMode: editmode
+          # The repository is the package: Unity would import a folder without "~" into it,
+          # Unity's own log included.
+          artifactsPath: artifacts~
