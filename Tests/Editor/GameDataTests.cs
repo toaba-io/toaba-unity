@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using Toaba.Tests.GameDefinitions;
 using UnityEngine;
 using static Toaba.Tests.GameDataBackend;
 
@@ -24,21 +25,26 @@ namespace Toaba.Tests
             backend = new GameDataBackend();
             waits = new List<TimeSpan>();
             warnings = new List<string>();
+            GameDataSchema_.Register_();
             Launch();
         }
 
         [TearDown]
         public void TearDown()
         {
+            ToabaClient.Shared = null;
             backend.Dispose();
             if (host != null)
                 UnityEngine.Object.DestroyImmediate(host);
         }
 
-        // A new service over the same folder, as after the game restarts.
-        void Launch(string gameVersion = "1.4.0", AppLifecycle lifecycle = null) =>
-            gameData = new GameDataService(
-                "app_1", backend.Api(waits), "production", backend.Folder, gameVersion, warnings.Add, _ => null, lifecycle);
+        // A new service over the same folder, as after the game restarts, read through Toaba.GameData.
+        void Launch(string gameVersion = "1.4.0", AppLifecycle lifecycle = null)
+        {
+            var api = backend.Api(waits);
+            gameData = new GameDataService("app_1", api, "production", backend.Folder, gameVersion, warnings.Add, _ => null, lifecycle);
+            ToabaClient.Shared = new ToabaClient("app_1", api, new MemoryStore()) { GameData = gameData };
+        }
 
         // Loads a first deploy of the parts, then forgets the requests that took.
         async Task LoadedAsync(params (long Template, int Part, Dictionary<string, object>[] Instances)[] parts)
@@ -52,10 +58,12 @@ namespace Toaba.Tests
         static (long Template, int Part, Dictionary<string, object>[] Instances) Part(
             long template, int part, params Dictionary<string, object>[] instances) => (template, part, instances);
 
-        static Dictionary<string, object> Hero(long id, string name) => Instance(id, ("k3x9ab2f", name));
+        static Dictionary<string, object> Hero(long id, string key, params (string Id, object Value)[] values) =>
+            Instance(id, values.Prepend(("z9x8c7v6", Stats(1))).Prepend(("k3x9ab2f", key)).ToArray());
 
-        IEnumerable<string> Names(long template) =>
-            gameData.Snapshot.Rows(template).Select(row => row.Value("k3x9ab2f").Text());
+        static Dictionary<string, object> Stats(int hp) => new Dictionary<string, object> { ["b5n4m3q2"] = hp };
+
+        static IEnumerable<string> Keys() => GameData.All<Hero>().Select(hero => hero.Key);
 
         [Test]
         public async Task The_first_launch_waits_for_the_whole_deploy_and_later_launches_start_from_the_device()
@@ -63,22 +71,22 @@ namespace Toaba.Tests
             backend.Deploy("change_1",
                 Part(2, 1, Hero(1001, "Cid")),
                 Part(2, 0, Hero(2, "Bo"), Hero(1, "Aria")),
-                Part(5, 0, Hero(7, "Sword")));
+                Part(4, 0, Instance(1, ("n1n2n3n4", 60))),
+                Part(5, 0, Instance(7, ("k3x9ab2f", "Sword")))); // read by no registered type
 
             var first = gameData.LoadAsync();
             var second = gameData.LoadAsync();
             await first;
             await second;
 
-            Assert.That(gameData.Snapshot.Templates, Is.EqualTo(new[] { 2L, 5L }));
-            Assert.That(gameData.Snapshot.Rows(2).Select(row => row.Number), Is.EqualTo(new[] { 1L, 2L, 1001L }));
-            Assert.That(Names(2), Is.EqualTo(new[] { "Aria", "Bo", "Cid" }));
-            Assert.That(gameData.Snapshot.Rows(9), Is.Empty);
-            Assert.That(gameData.Snapshot.Change, Is.EqualTo("change_1"));
-            Assert.That(gameData.Snapshot.DeployTime, Is.EqualTo(new DateTimeOffset(2026, 11, 15, 10, 42, 7, 120, TimeSpan.Zero)));
-            Assert.That(gameData.Snapshot.DefinitionsSha256, Is.EqualTo(backend.Definitions));
+            Assert.That(GameData.All<Hero>().Select(hero => hero.Number), Is.EqualTo(new[] { 1L, 2L, 1001L }));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria", "Bo", "Cid" }));
+            Assert.That(GameData.Get<Settings>().MaxLevel, Is.EqualTo(60));
+            Assert.That(GameData.ChangeId, Is.EqualTo("change_1"));
+            Assert.That(GameData.DeployTime, Is.EqualTo(new DateTimeOffset(2026, 11, 15, 10, 42, 7, 120, TimeSpan.Zero)));
+            Assert.That(GameData.DefinitionsSha256, Is.EqualTo(backend.Definitions));
             Assert.That(backend.BookmarkRequests(), Has.Length.EqualTo(1));
-            Assert.That(backend.ObjectRequests(), Has.Length.EqualTo(4));
+            Assert.That(backend.ObjectRequests(), Has.Length.EqualTo(5));
 
             // Nothing new: only the bookmark is asked for.
             Launch();
@@ -86,15 +94,15 @@ namespace Toaba.Tests
             await gameData.CheckAsync();
 
             Assert.That(backend.BookmarkRequests(), Has.Length.EqualTo(2));
-            Assert.That(backend.ObjectRequests(), Has.Length.EqualTo(4));
+            Assert.That(backend.ObjectRequests(), Has.Length.EqualTo(5));
             Assert.That(gameData.HasUpdate, Is.False);
 
             backend.Server.Dispose();
             Launch();
             await gameData.LoadAsync();
 
-            Assert.That(Names(2), Is.EqualTo(new[] { "Aria", "Bo", "Cid" }));
-            Assert.That(Names(5), Is.EqualTo(new[] { "Sword" }));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria", "Bo", "Cid" }));
+            Assert.That(GameData.Get<Settings>().MaxLevel, Is.EqualTo(60));
         }
 
         // Overwrites a stored file with zeros of the same length.
@@ -114,7 +122,7 @@ namespace Toaba.Tests
             Launch();
             await gameData.LoadAsync();
 
-            Assert.That(Names(2), Is.EqualTo(new[] { "Aria", "Cid" }));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria", "Cid" }));
             Assert.That(backend.ObjectRequests().Select(request => request.Path), Is.EqualTo(new[] { "/objects/" + damaged }));
         }
 
@@ -130,16 +138,16 @@ namespace Toaba.Tests
 
             Launch();
             await gameData.LoadAsync();
-            Assert.That(Names(2), Is.EqualTo(new[] { "Aria" }));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria" }));
             await gameData.CheckAsync();
 
             Assert.That(backend.ObjectRequests().Select(request => request.Path), Is.EqualTo(new[] { "/objects/" + damaged }));
             Assert.That(await gameData.ApplyAsync(), Is.True);
-            Assert.That(Names(2), Is.EqualTo(new[] { "Aria II" }));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria II" }));
         }
 
         [Test]
-        public async Task A_first_launch_with_no_deploy_or_no_connection_has_no_data()
+        public async Task A_first_launch_with_no_deploy_or_no_connection_has_no_data_to_read()
         {
             var none = await Expect.Throws<ToabaException>(async () => await gameData.LoadAsync());
             backend.Server.Dispose();
@@ -148,7 +156,18 @@ namespace Toaba.Tests
             Assert.That((none.Code, none.Status), Is.EqualTo((ErrorCodes.NotFound, 404)));
             Assert.That(offline.Code, Is.EqualTo(ErrorCodes.NetworkError));
             Assert.That(gameData.IsLoaded, Is.False);
-            Assert.Throws<InvalidOperationException>(() => _ = gameData.Snapshot);
+            var reads = new TestDelegate[]
+            {
+                () => GameData.All<Hero>(),
+                () => GameData.Get<Hero>(1),
+                () => GameData.Get<Settings>(),
+                () => GameData.Find<Hero>("aria"),
+                () => _ = GameData.ChangeId,
+            };
+            var codes = reads.Select(read => Assert.Throws<ToabaException>(read).Code).ToArray();
+            Assert.That(codes, Is.All.EqualTo(ErrorCodes.GameDataNotLoaded));
+            Assert.That((GameData.TryGet<Hero>(1, out var hero), hero), Is.EqualTo((false, (Hero)null)));
+            Assert.That(GameData.TryFind<Hero>("aria", out _), Is.False);
         }
 
         [Test]
@@ -165,26 +184,26 @@ namespace Toaba.Tests
             Assert.That(fetched, Has.Length.EqualTo(2));
             Assert.That(fetched, Does.Contain("/objects/" + backend.Parts[(2, 1)]));
             Assert.That((downloads, gameData.HasUpdate), Is.EqualTo((1, true)));
-            var oldRows = gameData.Snapshot.Rows(2);
-            Assert.That(Names(2), Is.EqualTo(new[] { "Aria", "Cid" }));
+            var cid = GameData.Get<Hero>(1001);
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria", "Cid" }));
 
             Assert.That(await gameData.ApplyAsync(), Is.True);
 
-            Assert.That(Names(2), Is.EqualTo(new[] { "Aria", "Cid II" }));
-            Assert.That(gameData.Snapshot.Change, Is.EqualTo("change_2"));
-            Assert.That(oldRows[1].Value("k3x9ab2f").Text(), Is.EqualTo("Cid"));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria", "Cid II" }));
+            Assert.That(GameData.ChangeId, Is.EqualTo("change_2"));
+            Assert.That(cid.Key, Is.EqualTo("Cid"));
             Assert.That(gameData.HasUpdate, Is.False);
             Assert.That(await gameData.ApplyAsync(), Is.False);
 
             backend.Deploy("change_3", Part(2, 0, Hero(1, "Aria III")));
             await gameData.CheckAsync();
-            Assert.That(Names(2), Is.EqualTo(new[] { "Aria", "Cid II" }));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria", "Cid II" }));
             backend.Server.Dispose();
             Launch();
             await gameData.LoadAsync();
 
-            Assert.That(Names(2), Is.EqualTo(new[] { "Aria III" }));
-            Assert.That(gameData.Snapshot.Change, Is.EqualTo("change_3"));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria III" }));
+            Assert.That(GameData.ChangeId, Is.EqualTo("change_3"));
         }
 
         [Test]
@@ -202,7 +221,7 @@ namespace Toaba.Tests
             await gameData.CheckAsync();
             await gameData.ApplyAsync();
 
-            Assert.That(Names(2), Is.EqualTo(new[] { "Aria III" }));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria III" }));
             Assert.That(waits, Is.EqualTo(new[] { TimeSpan.FromSeconds(1) }));
         }
 
@@ -221,7 +240,7 @@ namespace Toaba.Tests
             backend.Tampered.Clear();
             await gameData.LoadAsync();
 
-            Assert.That(Names(2), Is.EqualTo(new[] { "Aria" }));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria" }));
         }
 
         [Test]
@@ -235,7 +254,7 @@ namespace Toaba.Tests
             await gameData.LoadAsync();
 
             Assert.That(backend.ObjectRequests(sha256).Single().Headers["Range"], Is.EqualTo("bytes=10-"));
-            Assert.That(Names(2), Is.EqualTo(new[] { "Aria" }));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria" }));
         }
 
         [Test]
@@ -247,7 +266,7 @@ namespace Toaba.Tests
             await gameData.LoadAsync();
 
             Assert.That(waits, Is.EqualTo(new[] { TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2) }));
-            Assert.That(Names(2), Is.EqualTo(new[] { "Aria" }));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria" }));
         }
 
         [Test]
@@ -267,7 +286,7 @@ namespace Toaba.Tests
             Assert.That(await Task.WhenAny(downloaded.Task, Task.Delay(TimeSpan.FromSeconds(10))), Is.SameAs(downloaded.Task));
             Assert.That(backend.BookmarkRequests(), Has.Length.EqualTo(1));
             Assert.That(await gameData.ApplyAsync(), Is.True);
-            Assert.That(Names(2), Is.EqualTo(new[] { "Aria II" }));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria II" }));
         }
 
         [Test]
@@ -292,7 +311,7 @@ namespace Toaba.Tests
 
             Assert.That(backend.ObjectRequests(), Is.Empty);
             Assert.That(gameData.HasUpdate, Is.False);
-            Assert.That(gameData.Snapshot.Change, Is.EqualTo("change_2"));
+            Assert.That(GameData.ChangeId, Is.EqualTo("change_2"));
         }
 
         [Test]
@@ -316,7 +335,7 @@ namespace Toaba.Tests
                  ""z9x8c7v6"":{""b5n4m3q2"":40},""l0"":[{""b5n4m3q2"":1},{""b5n4m3q2"":""two""}]},
                 {""id"":16,""k3x9ab2f"":7,""z9x8c7v6"":{""b5n4m3q2"":""forty""}}],""part"":0,""template"":12}";
             var rows = new List<GameDataRow>();
-            await GameDataSnapshot.ReadPartAsync(new StringReader(part), 12, 0, new GameDataLog(warnings.Add), rows);
+            await GameDataReader.ReadPartAsync(new StringReader(part), 12, 0, new GameDataDeploy(null, warnings.Add), rows);
             var axe = rows[0];
 
             Assert.That(axe.Number, Is.EqualTo(15));
@@ -360,6 +379,149 @@ namespace Toaba.Tests
                 "Game data of template 12, instance 15: parameter k3x9ab2f holds a text where a 32-bit integer was expected.",
                 "Game data of template 12, instance 16: parameter z9x8c7v6.b5n4m3q2 holds a text where a 32-bit integer was expected.",
             }));
+        }
+
+        sealed class Unregistered : GameDataDocument
+        {
+        }
+
+        [Test]
+        public async Task Generated_types_read_each_instance_by_number_key_and_reference()
+        {
+            await LoadedAsync(
+                Part(2, 0,
+                    Hero(1, "knight", ("t7y6u5i4", "Sir"), ("q2w3e4r5", 12), ("p0q7m1zt", "r4r3r4r3"), ("w8e2r5ty", 2),
+                        ("g7h8j9k0", Stats(5)), ("m5n6b7v8", 45), ("a1s2d3f4", new[] { 2, 3 })),
+                    Hero(2, "mage"),
+                    Hero(3, "rogue", ("e3r4t5y6", "r4r3r4r3"), ("w8e2r5ty", 99))),
+                Part(4, 0, Instance(1, ("s5s6s7s8", 2))));
+
+            var knight = GameData.Find<Hero>("knight");
+            var mage = GameData.Get<Hero>(2);
+            var rogue = GameData.Get<Hero>(3);
+
+            Assert.That(GameData.All<Hero>(), Is.EqualTo(new[] { knight, mage, rogue }));
+            Assert.That((knight.Number, knight.Title, knight.Attack, knight.Rarity, knight.Tier), Is.EqualTo((1L, "Sir", 12, Rarity.Rare, Rarity.Common)));
+            Assert.That((knight.Stats.Hp, knight.Bonus.Hp, knight.Cooldown), Is.EqualTo((1, 5, TimeSpan.FromSeconds(45))));
+            Assert.That(knight.Rival.Value, Is.SameAs(mage));
+            Assert.That(knight.Friends.Select(friend => friend.Value), Is.EqualTo(new[] { mage, rogue }));
+            // Absent optional values read their defaults, or null, without a warning.
+            Assert.That((mage.Title, mage.Attack, mage.Rarity, mage.Tier, mage.Bonus, mage.Cooldown), Is.EqualTo(((string)null, 10, (Rarity)0, Rarity.Common, (Stats)null, TimeSpan.FromSeconds(30))));
+            Assert.That(mage.Friends, Is.Empty);
+            Assert.That(rogue.Tier, Is.EqualTo(Rarity.Rare));
+            Assert.That(GameData.Get<Settings>().MaxLevel, Is.EqualTo(50));
+            Assert.That(GameData.Get<Settings>().Starter.Value, Is.SameAs(mage));
+            Assert.That(warnings, Is.Empty);
+
+            Assert.That(GameData.TryGet<Hero>(3, out var found) && found == rogue, Is.True);
+            Assert.That(GameData.TryFind<Hero>("rogue", out found) && found == rogue, Is.True);
+            Assert.That(GameData.TryGet<Hero>(9, out _), Is.False);
+            Assert.That(GameData.TryFind<Hero>("dragon", out _), Is.False);
+            var missing = new TestDelegate[]
+            {
+                () => GameData.Get<Hero>(9),
+                () => GameData.Find<Hero>("dragon"),
+                () => _ = mage.Rival.Value,
+                () => _ = rogue.Rival.Value,
+                () => _ = default(Ref<Hero>).Value,
+            };
+            var codes = missing.Select(read => Assert.Throws<ToabaException>(read).Code).ToArray();
+            Assert.That(codes, Is.All.EqualTo(ErrorCodes.NotFound));
+            Assert.That(Assert.Throws<InvalidOperationException>(() => GameData.All<Unregistered>()).Message, Does.Contain("Unregistered isn't a registered game data type"));
+        }
+
+        [Test]
+        public async Task A_reference_resolves_in_its_own_deploy_after_ApplyAsync_moves_to_a_newer_one()
+        {
+            await LoadedAsync(Part(2, 0, Hero(1, "knight", ("w8e2r5ty", 2)), Hero(2, "mage", ("t7y6u5i4", "Mage"))));
+            var rival = GameData.Get<Hero>(1).Rival;
+
+            backend.Deploy("change_2", Part(2, 0, Hero(1, "knight", ("w8e2r5ty", 2)), Hero(2, "mage", ("t7y6u5i4", "Archmage"))));
+            await gameData.CheckAsync();
+            Assert.That(await GameData.ApplyAsync(), Is.True);
+
+            Assert.That(rival.Value.Title, Is.EqualTo("Mage"));
+            Assert.That(GameData.Get<Hero>(1).Rival.Value.Title, Is.EqualTo("Archmage"));
+            Assert.That(await Task.Run(() => GameData.Find<Hero>("mage").Title), Is.EqualTo("Archmage"));
+        }
+
+        [Test]
+        public async Task A_registration_survives_the_SDKs_reset_and_a_later_one_reads_from_the_next_deploy()
+        {
+            // As entering Play Mode does, through ResetShared.
+            ToabaClient.Shared = null;
+            Launch();
+            await LoadedAsync(Part(2, 0, Hero(1, "Aria")));
+
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria" }));
+
+            GameDataSchema.Register("production", backend.Definitions, 1);
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria" }));
+            backend.Deploy("change_2", Part(2, 0, Hero(1, "Aria II")));
+            await gameData.CheckAsync();
+            await GameData.ApplyAsync();
+
+            var none = Assert.Throws<InvalidOperationException>(() => GameData.All<Hero>());
+            Assert.That(none.Message, Does.Contain("No generated game data code is registered"));
+
+            var refused = Assert.Throws<ArgumentException>(() => GameDataSchema.Register("production", backend.Definitions, 2));
+            backend.Deploy("change_3", Part(2, 0, Hero(1, "Aria III")));
+            await gameData.CheckAsync();
+            await GameData.ApplyAsync();
+
+            Assert.That(refused.Message, Does.Contain("format 2"));
+            Assert.That(Assert.Throws<InvalidOperationException>(() => GameData.All<Hero>()).Message, Does.Contain("format 2"));
+        }
+
+        [Test]
+        public async Task Missing_and_mistyped_values_read_as_absent_with_one_warning_each_naming_the_template()
+        {
+            await LoadedAsync(Part(2, 0,
+                Instance(1, ("k3x9ab2f", "knight"), ("q2w3e4r5", "ten"), ("p0q7m1zt", "n3wv4lue"), ("x0x0x0x0", 5), ("a1s2d3f4", new object[] { 2, "three" })),
+                Instance(2, ("k3x9ab2f", "mage"), ("q2w3e4r5", 1.5), ("e3r4t5y6", 7))));
+
+            var knight = GameData.Get<Hero>(1);
+            var mage = GameData.Get<Hero>(2);
+
+            // An unknown value set value reads 0, and a parameter the code doesn't know is ignored.
+            Assert.That((knight.Attack, knight.Rarity, knight.Stats.Hp), Is.EqualTo((10, (Rarity)0, 0)));
+            Assert.That(knight.Friends.Select(friend => friend.Number), Is.EqualTo(new[] { 2L, 0L }));
+            Assert.That((mage.Attack, mage.Tier, mage.Stats.Hp), Is.EqualTo((10, Rarity.Common, 0)));
+            Assert.That(warnings, Is.EqualTo(new[]
+            {
+                "Game data of template Hero (2), instance 1: parameter q2w3e4r5 holds a text where a 32-bit integer was expected.",
+                "Game data of template Hero (2), instance 1: parameter z9x8c7v6 is required and has no value.",
+                "Game data of template Hero (2), instance 1: parameter a1s2d3f4 holds a text where a reference was expected.",
+                "Game data of template Hero (2), instance 2: parameter e3r4t5y6 holds an integer where a value set's value was expected.",
+            }));
+        }
+
+        [Test]
+        public async Task Code_generated_from_the_bookmark_warns_once_per_deploy_when_the_definitions_differ()
+        {
+            const string different = "The game data of bookmark production has definitions different from the ones its code was generated from. Generate the game data code again.";
+            GameDataSchema_.Register_("production", "0000");
+            await LoadedAsync(Part(2, 0, Hero(1, "Aria")));
+
+            Assert.That(warnings, Is.EqualTo(new[] { different }));
+
+            backend.Deploy("change_2", Part(2, 0, Hero(1, "Aria II")));
+            await gameData.CheckAsync();
+            await gameData.ApplyAsync();
+            Assert.That(warnings, Is.EqualTo(new[] { different, different }));
+
+            // The same definitions, or code from another bookmark, don't warn.
+            backend.Deploy("change_3", Part(2, 0, Hero(1, "Aria III")));
+            GameDataSchema_.Register_("production", backend.Definitions);
+            await gameData.CheckAsync();
+            await gameData.ApplyAsync();
+            GameDataSchema_.Register_("staging", "0000");
+            backend.Deploy("change_4", Part(2, 0, Hero(1, "Aria IV")));
+            await gameData.CheckAsync();
+            await gameData.ApplyAsync();
+
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria IV" }));
+            Assert.That(warnings, Has.Count.EqualTo(2));
         }
     }
 }

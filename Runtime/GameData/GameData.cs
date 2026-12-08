@@ -6,10 +6,13 @@ using UnityEngine;
 namespace Toaba
 {
     /// <summary>
-    /// The game data deployed to the bookmark set in Project Settings → Toaba, kept on the device.
-    /// The game reads one deploy at a time: a newer one is downloaded in the background and used
-    /// from the next launch, or from <see cref="ApplyAsync"/>. The reads throw
-    /// InvalidOperationException until <see cref="LoadAsync"/> completes.
+    /// The game data deployed to the bookmark set in Project Settings → Toaba, kept on the device,
+    /// read as the classes generated from its templates. The game reads one deploy at a time: a
+    /// newer one is downloaded in the background and used from the next launch, or from
+    /// <see cref="ApplyAsync"/>. Until <see cref="LoadAsync"/> completes, the reads throw a
+    /// <see cref="ToabaException"/> with the code <c>game_data_not_loaded</c>, and
+    /// <c>TryGet</c> and <c>TryFind</c> return false. Once loaded, the reads can be called from
+    /// any thread.
     /// </summary>
     public static class GameData
     {
@@ -51,13 +54,36 @@ namespace Toaba
         /// <summary>The SHA-256 of the definitions the deploy in use was made from.</summary>
         public static string DefinitionsSha256 => Service.Snapshot.DefinitionsSha256;
 
-        /// <summary>The numbers of the templates the deploy in use has instances of, in order.</summary>
-        public static IReadOnlyList<long> Templates => Service.Snapshot.Templates;
+        /// <summary>A document template's instances in the deploy in use, by instance number.</summary>
+        /// <exception cref="InvalidOperationException">When <typeparamref name="T"/> isn't a registered type.</exception>
+        public static IReadOnlyList<T> All<T>() where T : GameDataDocument => Service.Snapshot.Documents<T>().All;
 
-        /// <summary>
-        /// A template's instances in the deploy in use, by instance number. Empty for a template it
-        /// has none of. The rows don't change when the game moves to another deploy.
-        /// </summary>
-        public static IReadOnlyList<GameDataRow> Rows(long template) => Service.Snapshot.Rows(template);
+        /// <summary>The instance with a number in the deploy in use.</summary>
+        /// <exception cref="ToabaException"><c>not_found</c> when the deploy has no such instance.</exception>
+        public static T Get<T>(long number) where T : GameDataDocument => Service.Snapshot.Documents<T>().Get(number);
+
+        /// <summary>The instance with a number in the deploy in use, if there is one.</summary>
+        public static bool TryGet<T>(long number, out T document) where T : GameDataDocument =>
+            TryRead(documents => documents.Search(number), out document);
+
+        /// <summary>A singleton template's instance in the deploy in use.</summary>
+        /// <exception cref="ToabaException"><c>not_found</c> when the deploy has no instance of it.</exception>
+        public static T Get<T>() where T : GameDataSingleton => Service.Snapshot.Singleton<T>().Get();
+
+        /// <summary>The instance whose key parameter holds <paramref name="key"/>, in the deploy in use.</summary>
+        /// <exception cref="ToabaException"><c>not_found</c> when the deploy has no such instance.</exception>
+        /// <exception cref="InvalidOperationException">When the template has no key parameter.</exception>
+        public static T Find<T>(string key) where T : GameDataDocument => Service.Snapshot.Documents<T>().Find(key);
+
+        /// <summary>The instance whose key parameter holds <paramref name="key"/>, in the deploy in use, if there is one.</summary>
+        public static bool TryFind<T>(string key, out T document) where T : GameDataDocument =>
+            TryRead(documents => documents.Lookup(key), out document);
+
+        // False before the first load.
+        static bool TryRead<T>(Func<GameDataDocumentTable<T>, T> read, out T document) where T : GameDataDocument
+        {
+            document = Service.Current is { } snapshot ? read(snapshot.Documents<T>()) : null;
+            return document != null;
+        }
     }
 }

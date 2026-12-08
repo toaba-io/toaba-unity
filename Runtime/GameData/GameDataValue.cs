@@ -26,6 +26,9 @@ namespace Toaba
 
         public bool Absent => value == null;
 
+        /// <summary>The deploy the value belongs to, or null.</summary>
+        internal GameDataDeploy Deploy => row?.Deploy;
+
         public string Text() => value is string text ? text : Mismatch<string>("a text");
 
         public int? Integer() => value is long number && number >= int.MinValue && number <= int.MaxValue

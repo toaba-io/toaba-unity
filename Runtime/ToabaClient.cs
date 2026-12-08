@@ -80,7 +80,8 @@ namespace Toaba
         internal static string Required(string value, string name) =>
             string.IsNullOrWhiteSpace(value) ? throw new ArgumentException($"{name} is required.", name) : value.Trim();
 
-        // Statics survive entering Play Mode when domain reload is off.
+        // Statics survive entering Play Mode when domain reload is off. GameDataSchema is left
+        // alone: generated code registers at this same stage, in no set order.
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetShared() => shared = null;
     }

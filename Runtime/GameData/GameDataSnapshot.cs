@@ -1,335 +1,149 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Numerics;
-using System.Threading.Tasks;
-using Newtonsoft.Json;
 
 namespace Toaba
 {
-    // One deploy's instances, read from the files on the device. It never changes once read.
+    // One deploy's typed objects, read through the types registered when it was read. It never
+    // changes once read, and holds no rows.
     internal sealed class GameDataSnapshot
     {
-        const int RowsBetweenPauses = 500;
-
-        readonly Dictionary<long, IReadOnlyList<GameDataRow>> rows;
+        readonly IReadOnlyDictionary<Type, GameDataTable> tables;
+        readonly string refusal;
 
         public string ManifestSha256 { get; }
         public string Change { get; }
         public DateTimeOffset DeployTime { get; }
         public string DefinitionsSha256 { get; }
 
-        /// <summary>The numbers of the templates that have instances, in order.</summary>
-        public IReadOnlyList<long> Templates { get; }
-
-        GameDataSnapshot(GameDataRecord record, Dictionary<long, IReadOnlyList<GameDataRow>> rows, List<long> templates)
+        /// <param name="tables">The tables of the registered types, by type.</param>
+        /// <param name="refusal">Why generated code's registration was refused, or null.</param>
+        public GameDataSnapshot(
+            string manifestSha256,
+            string change,
+            DateTimeOffset deployTime,
+            string definitionsSha256,
+            IReadOnlyDictionary<Type, GameDataTable> tables,
+            string refusal)
         {
-            ManifestSha256 = record.ManifestFile.Sha256;
-            Change = record.Manifest.Change;
-            DeployTime = record.DeployTime;
-            DefinitionsSha256 = record.Manifest.Definitions.Sha256;
-            this.rows = rows;
-            templates.Sort();
-            Templates = templates;
+            ManifestSha256 = manifestSha256;
+            Change = change;
+            DeployTime = deployTime;
+            DefinitionsSha256 = definitionsSha256;
+            this.tables = tables;
+            this.refusal = refusal;
         }
 
-        /// <summary>A template's instances by number; empty for a template the deploy has none of.</summary>
-        public IReadOnlyList<GameDataRow> Rows(long template) =>
-            rows.TryGetValue(template, out var found) ? found : Array.Empty<GameDataRow>();
+        public GameDataDocumentTable<T> Documents<T>() where T : GameDataDocument => (GameDataDocumentTable<T>)Table(typeof(T));
 
-        /// <summary>Reads a deploy. In the browser it pauses for a frame between parts and every few hundred rows.</summary>
-        /// <param name="stored">Where the file with a SHA-256 is.</param>
-        /// <param name="log">Where warnings about reads go.</param>
-        public static async Task<GameDataSnapshot> ReadAsync(GameDataRecord record, Func<string, string> stored, Action<string> log)
+        public GameDataSingletonTable<T> Singleton<T>() where T : GameDataSingleton => (GameDataSingletonTable<T>)Table(typeof(T));
+
+        GameDataTable Table(Type type) =>
+            tables.TryGetValue(type, out var table) ? table : throw NotRegistered(type, tables.Count, refusal);
+
+        /// <summary>Why a deploy has no table of a type.</summary>
+        /// <param name="registered">How many types the deploy was read through.</param>
+        public static InvalidOperationException NotRegistered(Type type, int registered, string refusal) =>
+            new InvalidOperationException(
+                refusal
+                ?? (registered == 0
+                    ? "No generated game data code is registered. Generate the game data code."
+                    : $"{type.Name} isn't a registered game data type. Generated game data code registers its types as the game starts; " +
+                      "a type registered later is read from the next deploy the game moves to."));
+    }
+
+    // A template's instances, read into its registered type.
+    internal abstract class GameDataTable
+    {
+        protected GameDataTable(GameDataType type) => Type = type;
+
+        public GameDataType Type { get; }
+
+        /// <summary>Makes room for the template's instances, before they are added.</summary>
+        public virtual void Start(int count)
         {
-            var manifest = record.Manifest ??= GameDataManifest.Read(File.ReadAllText(stored(record.ManifestFile.Sha256)));
-            var warnings = new GameDataLog(log);
-            var interning = new Interning();
-            var rows = new Dictionary<long, IReadOnlyList<GameDataRow>>();
-            foreach (var template in manifest.Templates)
-            {
-                var instances = new List<GameDataRow>();
-                foreach (var part in template.Parts)
-                {
-                    await Threads.Pause();
-                    using var text = new StreamReader(new FileStream(
-                        stored(part.Sha256), FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.SequentialScan));
-                    await ReadPartAsync(text, template.Id, part.Part, warnings, instances, interning);
-                }
-                if (!InOrder(instances))
-                    instances.Sort((a, b) => a.Number.CompareTo(b.Number));
-                rows[template.Id] = instances.AsReadOnly();
-            }
-            return new GameDataSnapshot(record, rows, new List<long>(rows.Keys));
         }
 
-        /// <summary>Adds the instances of a part file to <paramref name="rows"/>.</summary>
-        /// <param name="interning">What the parts of one deploy share, so each parameter ID is held once.</param>
-        public static async Task ReadPartAsync(
-            TextReader text, long template, int part, GameDataWarnings warnings, List<GameDataRow> rows, Interning interning = null)
+        /// <summary>Reads an instance. Instances come in number order.</summary>
+        public abstract void Add(GameDataRow row);
+    }
+
+    internal sealed class GameDataDocumentTable<T> : GameDataTable where T : GameDataDocument
+    {
+        readonly Func<GameDataRow, T> read;
+        readonly string keyParameter;
+        readonly Dictionary<string, T> keys;
+        T[] documents = Array.Empty<T>();
+        int count;
+
+        public GameDataDocumentTable(GameDataType type, Func<GameDataRow, T> read, string key) : base(type)
         {
-            try
-            {
-                await new PartReader(text, template, part, warnings, interning ?? new Interning()).ReadAsync(rows);
-            }
-            catch (JsonException)
-            {
-                throw GameDataManifest.Unreadable();
-            }
+            this.read = read;
+            keyParameter = key;
+            if (key != null)
+                keys = new Dictionary<string, T>(StringComparer.Ordinal);
+            All = Array.AsReadOnly(documents);
         }
 
-        static bool InOrder(List<GameDataRow> rows)
+        /// <summary>The documents in number order.</summary>
+        public IReadOnlyList<T> All { get; private set; }
+
+        public override void Start(int count)
         {
-            for (var i = 1; i < rows.Count; i++)
-                if (rows[i - 1].Number > rows[i].Number)
-                    return false;
-            return true;
+            documents = new T[count];
+            All = Array.AsReadOnly(documents);
         }
 
-        // Parameter IDs and the sorted sets of them, held once for all the rows of a deploy.
-        internal sealed class Interning
+        public override void Add(GameDataRow row)
         {
-            public readonly DefaultJsonNameTable Names = new DefaultJsonNameTable();
-            readonly Dictionary<Ids, string[]> sets = new Dictionary<Ids, string[]>();
-
-            public string ComponentPath(string parent, string id) => Names.Add(parent + "." + id);
-
-            public string[] Set(string[] ids, int count)
-            {
-                if (sets.TryGetValue(new Ids(ids, count), out var held))
-                    return held;
-                var set = new string[count];
-                Array.Copy(ids, set, count);
-                sets[new Ids(set, count)] = set;
-                return set;
-            }
-
-            readonly struct Ids : IEquatable<Ids>
-            {
-                readonly string[] ids;
-                readonly int count;
-
-                public Ids(string[] ids, int count)
-                {
-                    this.ids = ids;
-                    this.count = count;
-                }
-
-                public bool Equals(Ids other)
-                {
-                    if (count != other.count)
-                        return false;
-                    for (var i = 0; i < count; i++)
-                        if (!string.Equals(ids[i], other.ids[i], StringComparison.Ordinal))
-                            return false;
-                    return true;
-                }
-
-                public override bool Equals(object other) => other is Ids ids && Equals(ids);
-
-                public override int GetHashCode()
-                {
-                    var hash = count;
-                    for (var i = 0; i < count; i++)
-                        hash = hash * 31 + ids[i].GetHashCode();
-                    return hash;
-                }
-            }
+            var document = read(row);
+            document.Number = row.Number;
+            documents[count++] = document;
+            if (keys != null && row.Value(keyParameter).Text() is { } found)
+                keys.TryAdd(found, document);
         }
 
-        // Reads a part as it streams, keeping only each value.
-        sealed class PartReader
+        public T Get(long number) => Search(number)
+            ?? throw new ToabaException(ErrorCodes.NotFound, $"The game data has no instance {number} of template {Type.Label}.");
+
+        /// <summary>The document with a number, or null.</summary>
+        public T Search(long number)
         {
-            readonly JsonTextReader reader;
-            readonly long template;
-            readonly int part;
-            readonly GameDataWarnings warnings;
-            readonly Interning interning;
-            readonly List<Scratch> scratch = new List<Scratch>(); // one per nesting depth
-
-            public PartReader(TextReader text, long template, int part, GameDataWarnings warnings, Interning interning)
+            int low = 0, high = count - 1;
+            while (low <= high)
             {
-                reader = new JsonTextReader(text)
-                {
-                    DateParseHandling = DateParseHandling.None,
-                    FloatParseHandling = FloatParseHandling.Double,
-                    PropertyNameTable = interning.Names,
-                };
-                this.template = template;
-                this.part = part;
-                this.warnings = warnings;
-                this.interning = interning;
+                var middle = low + (high - low) / 2;
+                var found = documents[middle].Number;
+                if (found == number)
+                    return documents[middle];
+                if (found < number)
+                    low = middle + 1;
+                else
+                    high = middle - 1;
             }
-
-            public async Task ReadAsync(List<GameDataRow> rows)
-            {
-                long? format = null, partTemplate = null, partNumber = null;
-                var instances = false;
-                try
-                {
-                    Expect(Next(), JsonToken.StartObject);
-                    while (Next() == JsonToken.PropertyName)
-                    {
-                        var name = (string)reader.Value;
-                        Next();
-                        switch (name)
-                        {
-                            case "format":
-                                format = Integer();
-                                break;
-                            case "template":
-                                partTemplate = Integer();
-                                break;
-                            case "part":
-                                partNumber = Integer();
-                                break;
-                            case "instances":
-                                await InstancesAsync(rows);
-                                instances = true;
-                                break;
-                            default:
-                                reader.Skip();
-                                break;
-                        }
-                    }
-                }
-                catch (Exception error) when (format != null && (error is ToabaException || error is JsonException))
-                {
-                    // Data of another format may not parse at all.
-                    GameDataManifest.RequireFormat(format);
-                    throw;
-                }
-                GameDataManifest.RequireFormat(format);
-                if (!instances || partTemplate != template || partNumber != part)
-                    throw GameDataManifest.Unreadable();
-            }
-
-            async Task InstancesAsync(List<GameDataRow> rows)
-            {
-                Expect(reader.TokenType, JsonToken.StartArray);
-                var read = 0;
-                while (Next() != JsonToken.EndArray)
-                {
-                    Expect(reader.TokenType, JsonToken.StartObject);
-                    rows.Add(Row(null, null, 0));
-                    if (++read % RowsBetweenPauses == 0)
-                        await Threads.Pause();
-                }
-            }
-
-            // An instance's row when instance is null, otherwise a component's.
-            GameDataRow Row(GameDataRow instance, string path, int depth)
-            {
-                if (scratch.Count == depth)
-                    scratch.Add(new Scratch());
-                var values = scratch[depth];
-                values.Count = 0;
-                var row = new GameDataRow(template, warnings, instance, path);
-                long? number = null;
-                while (Next() == JsonToken.PropertyName)
-                {
-                    var id = (string)reader.Value; // held once by the name table
-                    Next();
-                    if (instance == null && id == "id")
-                        number = Integer();
-                    else if (Value(instance ?? row, path, id, depth) is { } value)
-                        values.Add(id, value);
-                }
-                if (instance == null && number == null)
-                    throw GameDataManifest.Unreadable();
-                values.Sort();
-                var held = new object[values.Count];
-                Array.Copy(values.Values, held, values.Count);
-                row.Fill(number ?? 0, interning.Set(values.Ids, values.Count), held);
-                return row;
-            }
-
-            // A component's path is its parameter ID, after its parent component's path.
-            object Value(GameDataRow instance, string parent, string id, int depth)
-            {
-                switch (reader.TokenType)
-                {
-                    case JsonToken.String:
-                    case JsonToken.Boolean:
-                    case JsonToken.Float:
-                        return reader.Value;
-                    case JsonToken.Integer:
-                        // Beyond 64 bits it reads as a decimal.
-                        return reader.Value is BigInteger big ? (double)big : reader.Value;
-                    case JsonToken.Null:
-                        return null;
-                    case JsonToken.StartObject:
-                        return Row(instance, parent == null ? id : interning.ComponentPath(parent, id), depth + 1);
-                    case JsonToken.StartArray:
-                        var items = new List<object>();
-                        while (Next() != JsonToken.EndArray)
-                            items.Add(Value(instance, parent, id, depth));
-                        return items.ToArray();
-                    default:
-                        throw GameDataManifest.Unreadable();
-                }
-            }
-
-            long Integer() => reader.TokenType == JsonToken.Integer && reader.Value is long number
-                ? number
-                : throw GameDataManifest.Unreadable();
-
-            JsonToken Next() => reader.Read() ? reader.TokenType : throw GameDataManifest.Unreadable();
-
-            static void Expect(JsonToken token, JsonToken expected)
-            {
-                if (token != expected)
-                    throw GameDataManifest.Unreadable();
-            }
+            return null;
         }
 
-        // A row's values as they are read, before they are sorted by parameter ID.
-        sealed class Scratch
+        public T Find(string key) => Lookup(key)
+            ?? throw new ToabaException(ErrorCodes.NotFound, $"The game data has no instance of template {Type.Label} with key {key}.");
+
+        /// <summary>The document whose key parameter holds a key, or null.</summary>
+        public T Lookup(string key)
         {
-            public string[] Ids = new string[16];
-            public object[] Values = new object[16];
-            public int Count;
-
-            public void Add(string id, object value)
-            {
-                if (Count == Ids.Length)
-                {
-                    Array.Resize(ref Ids, Count * 2);
-                    Array.Resize(ref Values, Count * 2);
-                }
-                Ids[Count] = id;
-                Values[Count++] = value;
-            }
-
-            public void Sort()
-            {
-                for (var i = 1; i < Count; i++)
-                    if (string.CompareOrdinal(Ids[i - 1], Ids[i]) > 0)
-                    {
-                        Array.Sort(Ids, Values, 0, Count, StringComparer.Ordinal);
-                        return;
-                    }
-            }
+            if (keys == null)
+                throw new InvalidOperationException($"Template {Type.Label} has no key parameter: get its instances by number.");
+            return key != null && keys.TryGetValue(key, out var document) ? document : null;
         }
     }
 
-    // Logs a problem with a read once per template and parameter of the deploy the rows belong to.
-    internal sealed class GameDataLog : GameDataWarnings
+    internal sealed class GameDataSingletonTable<T> : GameDataTable where T : GameDataSingleton
     {
-        readonly Action<string> log;
-        readonly HashSet<(long, string, string)> logged = new HashSet<(long, string, string)>();
+        readonly Func<GameDataRow, T> read;
+        T value;
 
-        public GameDataLog(Action<string> log) => this.log = log;
+        public GameDataSingletonTable(GameDataType type, Func<GameDataRow, T> read) : base(type) => this.read = read;
 
-        public override void Warn(long template, long instance, string path, string parameterId, string expected, string held)
-        {
-            lock (logged)
-                if (!logged.Add((template, path, parameterId)))
-                    return;
-            var parameter = path == null ? parameterId : path + "." + parameterId;
-            log?.Invoke(held == null
-                ? $"Game data of template {template}, instance {instance}: parameter {parameter} is required and has no value."
-                : $"Game data of template {template}, instance {instance}: parameter {parameter} holds {held} where {expected} was expected.");
-        }
+        public override void Add(GameDataRow row) => value ??= read(row);
+
+        public T Get() => value ?? throw new ToabaException(ErrorCodes.NotFound, $"The game data has no instance of template {Type.Label}.");
     }
 }

@@ -96,6 +96,9 @@ namespace Toaba
         /// </summary>
         public const string UpdateRequired = "update_required";
 
+        /// <summary>The game data was read before <see cref="GameData.LoadAsync"/> completed.</summary>
+        public const string GameDataNotLoaded = "game_data_not_loaded";
+
         // Handled by the SDK itself.
         internal const string InvalidAccessToken = "invalid_access_token";
         internal const string SessionBusy = "session_busy";

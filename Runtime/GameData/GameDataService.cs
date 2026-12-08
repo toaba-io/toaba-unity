@@ -21,6 +21,7 @@ namespace Toaba
         readonly string key;
         readonly string gameVersion;
         readonly Action<string> log;
+        readonly bool development;
         readonly SharedTask<bool> loading;
         readonly SharedTask<bool> checking;
         GameDataRecord pending; // a complete download
@@ -34,8 +35,11 @@ namespace Toaba
 
         public event Action UpdateDownloaded;
 
+        /// <summary>The deploy in use, or null before the first load.</summary>
+        internal GameDataSnapshot Current => snapshot;
+
         internal GameDataSnapshot Snapshot => snapshot
-            ?? throw new InvalidOperationException("The game data isn't loaded: await Toaba.GameData.LoadAsync() first.");
+            ?? throw new ToabaException(ErrorCodes.GameDataNotLoaded, "The game data isn't loaded: await Toaba.GameData.LoadAsync() first.");
 
         /// <param name="log">Where warnings about reads go; Debug.LogWarning by default.</param>
         /// <param name="lifecycle">The game's, whose resume starts a check; none in tests.</param>
@@ -61,6 +65,7 @@ namespace Toaba
             fetch = new FileFetch(api, store, file => filesPath + file.Sha256);
             this.gameVersion = gameVersion ?? Application.version;
             this.log = log ?? Debug.LogWarning;
+            development = Debug.isDebugBuild;
             loading = new SharedTask<bool>(LoadOnceAsync, keepSuccess: true);
             checking = new SharedTask<bool>(CheckOnceAsync);
             if (lifecycle != null)
@@ -171,12 +176,15 @@ namespace Toaba
             snapshot = read;
         }
 
-        // Reads a deploy. When it can't, its damaged files are deleted, so the next download fetches them again.
+        // Reads a deploy through the types registered now. When it can't, its damaged files are
+        // deleted, so the next download fetches them again.
         async Task<GameDataSnapshot> ReadAsync(GameDataRecord record)
         {
+            var schema = GameDataSchema.Registered;
+            GameDataSnapshot read;
             try
             {
-                return await Threads.RunAsync(() => GameDataSnapshot.ReadAsync(record, store.Stored, log));
+                read = await Threads.RunAsync(() => GameDataReader.ReadAsync(record, store.Stored, schema, log));
             }
             catch (Exception error) when (Unreadable(error))
             {
@@ -189,6 +197,11 @@ namespace Toaba
                 });
                 throw;
             }
+            if (development && schema != null && schema.Bookmark == Bookmark
+                && !string.Equals(schema.DefinitionsSha256, read.DefinitionsSha256, StringComparison.OrdinalIgnoreCase))
+                log($"The game data of bookmark {Bookmark} has definitions different from the ones its code was generated from. " +
+                    "Generate the game data code again.");
+            return read;
         }
 
         // Runs in the store's turn.

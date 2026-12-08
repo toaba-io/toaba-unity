@@ -89,12 +89,16 @@ false until the first sync.
 
 `Toaba.GameData` loads the game data deployed to a bookmark in the dashboard, such as each
 template's instances, and keeps it on the device. Enter the bookmark in **Project Settings →
-Toaba**; it's `production` when empty.
+Toaba**; it's `production` when empty. The game reads it as classes generated from the bookmark's
+templates.
 
 ```csharp
 await Toaba.GameData.LoadAsync();
-foreach (var row in Toaba.GameData.Rows(template))
-    Debug.Log($"{row.Number}: {row.Value("k3x9ab2f").Text()}");
+foreach (var hero in Toaba.GameData.All<Hero>())
+    Debug.Log($"{hero.Number}: {hero.Title}");
+var knight = Toaba.GameData.Find<Hero>("knight");
+var rival = knight.Rival.Value;
+var settings = Toaba.GameData.Get<Settings>();
 ```
 
 - The first launch waits for the whole deploy. Later launches start from the deploy on the device,
@@ -103,17 +107,23 @@ foreach (var row in Toaba.GameData.Rows(template))
 - A newer deploy is downloaded in full, each file checked against its SHA-256, and used from the
   next launch. To use it sooner, call `ApplyAsync` at a moment the game chooses, such as between
   matches; `HasUpdate` and `UpdateDownloaded` say when one is ready. The game never reads two
-  deploys mixed, and rows already read keep the values of their deploy.
+  deploys mixed.
 - A deploy that needs a newer build than `Application.version` isn't downloaded, and the game keeps
   the data it has.
 - `LoadAsync` fails only when the device has no game data yet. It throws a `ToabaException` whose
   code is `network_error`, `not_found` when the bookmark serves nothing, `update_required` when the
-  deploy needs a newer build, `hash_mismatch`, `disk_full`, or `storage_error`. The reads throw
-  `InvalidOperationException` until it completes.
-- `Rows` gives a template's instances by number. A row's values are keyed by parameter ID, which
-  stays the same when a parameter is renamed. Each read returns null when the value is absent, and
-  null with a warning when it holds another type. The warning is logged once per template and
-  parameter.
+  deploy needs a newer build, `hash_mismatch`, `disk_full`, or `storage_error`. Until it completes,
+  the reads throw `game_data_not_loaded`, and `TryGet` and `TryFind` return false.
+- `All` gives a template's instances by number, `Get` and `TryGet` one by number, `Find` and
+  `TryFind` one by its key parameter, and `Get` with no number a singleton. A missing instance
+  throws `not_found`. Once loaded, the reads can be called from any thread.
+- The game reads each deploy into the generated classes when it moves to it. Objects already read
+  keep the values of their deploy, and a reference such as `knight.Rival` resolves in it.
+- Generated code reads data of other definitions too: a value the data lacks, or one of another
+  type, reads as the parameter's default, or its type's empty value when it has none, with a
+  warning logged once per template and parameter; a value set value the code doesn't know reads
+  as 0. In the editor and development builds, a warning says when the bookmark's data was deployed
+  from definitions different from the ones the code was generated from.
 
 In the browser, the game data is kept in IndexedDB under `Application.persistentDataPath`. The SDK
 asks the browser to save it after each download, unless the page sets

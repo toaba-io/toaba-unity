@@ -12,7 +12,6 @@ namespace Toaba
         public static GameDataRow Empty { get; } = new GameDataRow(0, null, null, null);
 
         readonly long template;
-        readonly GameDataWarnings warnings;
         readonly GameDataRow instance; // the instance a component belongs to
         readonly string path; // the component's parameter IDs from the instance, joined by "."
         string[] ids = Array.Empty<string>(); // in ordinal order
@@ -21,10 +20,13 @@ namespace Toaba
         /// <summary>The instance's number; 0 for a component's row.</summary>
         public long Number { get; private set; }
 
-        internal GameDataRow(long template, GameDataWarnings warnings, GameDataRow instance, string path)
+        /// <summary>The deploy the row belongs to, where its references resolve and its reads warn; null for none.</summary>
+        internal GameDataDeploy Deploy { get; }
+
+        internal GameDataRow(long template, GameDataDeploy deploy, GameDataRow instance, string path)
         {
             this.template = template;
-            this.warnings = warnings;
+            Deploy = deploy;
             this.instance = instance;
             this.path = path;
         }
@@ -54,15 +56,6 @@ namespace Toaba
         }
 
         internal void Warn(string parameterId, string expected, string held) =>
-            warnings?.Warn(template, (instance ?? this).Number, path, parameterId, expected, held);
-    }
-
-    // Where reads report a problem with the data.
-    internal abstract class GameDataWarnings
-    {
-        /// <param name="path">The component's parameter IDs from the instance, joined by ".", or null.</param>
-        /// <param name="expected">What the read expected, such as "a 32-bit integer".</param>
-        /// <param name="held">What the value holds, such as "a text", or null when a required value is absent.</param>
-        public abstract void Warn(long template, long instance, string path, string parameterId, string expected, string held);
+            Deploy?.Warn(template, (instance ?? this).Number, path, parameterId, expected, held);
     }
 }
