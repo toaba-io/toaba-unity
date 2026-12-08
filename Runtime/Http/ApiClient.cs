@@ -125,9 +125,14 @@ namespace Toaba.Http
             string path, string file, Action<long> progress, string accessToken, CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();
+#if !UNITY_EDITOR && UNITY_WEBGL
+            // A Range header would make the browser send a preflight, so a download starts over.
+            if (accessToken == null)
+                File.Delete(file);
+#endif
             var offset = File.Exists(file) ? new FileInfo(file).Length : 0;
             using var web = accessToken == null
-                ? Request("GET", path, null, null, new DownloadHandlerFile(file, true))
+                ? FileRequest(path, file)
                 : new UnityWebRequest(
                     await RedirectAsync(path, accessToken, cancellation), "GET", new DownloadHandlerFile(file, true), null);
             // Unity's timeout is for the whole request, so a stalled download is timed here.
@@ -191,6 +196,18 @@ namespace Toaba.Http
             if (status == 0)
                 throw new ToabaException(ErrorCodes.NetworkError, $"Couldn't reach Toaba: {web.error}");
             throw ReadError(web, web.downloadHandler.text);
+        }
+
+        // In the browser the key goes in the query, so the browser sends no preflight and doesn't
+        // carry the key through the redirect.
+        UnityWebRequest FileRequest(string path, string file)
+        {
+#if !UNITY_EDITOR && UNITY_WEBGL
+            return new UnityWebRequest(
+                BrowserUrl(path, Array.Empty<(string, string)>()), "GET", new DownloadHandlerFile(file, true), null);
+#else
+            return Request("GET", path, null, null, new DownloadHandlerFile(file, true));
+#endif
         }
 
         public Awaitable WaitAsync(TimeSpan duration, CancellationToken cancellation) => wait(duration, cancellation);

@@ -1,7 +1,7 @@
 # Toaba for Unity
 
 The Unity SDK for [Toaba](https://toaba.io), the PaaS for live games. It requires Unity 6 or
-later. The SDK handles player sign-in, server time, content downloads, and Addressables.
+later. The SDK handles player sign-in, server time, game data, content downloads, and Addressables.
 
 ## Install
 
@@ -84,6 +84,40 @@ Toaba.Status.UpdateRequiredChanged += required => updateScreen.SetActive(require
 `UpdateRequired` is true when `Application.version` is below `MinVersion`, compared number by
 number: 1.4 equals 1.4.0, and v1.4.0-beta reads as 1.4.0. `InMaintenance` and `UpdateRequired` are
 false until the first sync.
+
+## Game data
+
+`Toaba.GameData` loads the game data deployed to a bookmark in the dashboard, such as each
+template's instances, and keeps it on the device. Enter the bookmark in **Project Settings →
+Toaba**; it's `production` when empty.
+
+```csharp
+await Toaba.GameData.LoadAsync();
+foreach (var row in Toaba.GameData.Rows(template))
+    Debug.Log($"{row.Number}: {row.Value("k3x9ab2f").Text()}");
+```
+
+- The first launch waits for the whole deploy. Later launches start from the deploy on the device,
+  offline too, and check for a newer one in the background, again whenever the game returns to
+  the foreground.
+- A newer deploy is downloaded in full, each file checked against its SHA-256, and used from the
+  next launch. To use it sooner, call `ApplyAsync` at a moment the game chooses, such as between
+  matches; `HasUpdate` and `UpdateDownloaded` say when one is ready. The game never reads two
+  deploys mixed, and rows already read keep the values of their deploy.
+- A deploy that needs a newer build than `Application.version` isn't downloaded, and the game keeps
+  the data it has.
+- `LoadAsync` fails only when the device has no game data yet. It throws a `ToabaException` whose
+  code is `network_error`, `not_found` when the bookmark serves nothing, `update_required` when the
+  deploy needs a newer build, `hash_mismatch`, `disk_full`, or `storage_error`. The reads throw
+  `InvalidOperationException` until it completes.
+- `Rows` gives a template's instances by number. A row's values are keyed by parameter ID, which
+  stays the same when a parameter is renamed. Each read returns null when the value is absent, and
+  null with a warning when it holds another type. The warning is logged once per template and
+  parameter.
+
+In the browser, the game data is kept in IndexedDB under `Application.persistentDataPath`. The SDK
+asks the browser to save it after each download, unless the page sets
+`autoSyncPersistentDataPath`, which saves every write.
 
 ## Content
 

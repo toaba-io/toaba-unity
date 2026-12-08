@@ -2,6 +2,12 @@
 
 ## 0.2.0
 
+- `Toaba.GameData` loads the game data deployed to a bookmark, set in Project Settings → Toaba,
+  and keeps it on the device. The first launch waits for the whole deploy; later launches start
+  from the device, offline too. A newer deploy is downloaded in the background, only the files
+  that changed, and used from the next launch or from `ApplyAsync`. `GameDataRow` and
+  `GameDataValue` read the values. A first launch below the deploy's minimum version throws
+  `update_required`.
 - `Toaba.Content.SetBucketToken` reads a private bucket with one of its tokens, also for
   Addressables. A read without a valid token throws `unauthenticated`.
 - Errors follow the API's one shape, `{"error": code}`, also for a request Toaba can't parse, an

@@ -113,6 +113,13 @@ namespace Toaba
             }
         }
 
+        /// <summary>Deletes the set's pending manifest, keeping its current one.</summary>
+        public void DropPending(string set)
+        {
+            lock (manifestLock)
+                File.Delete(Pending(set));
+        }
+
         /// <summary>Keeps a file from eviction until the game closes, whatever the manifests say.</summary>
         public void Hold(string sha256)
         {

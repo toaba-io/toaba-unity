@@ -15,6 +15,7 @@ namespace Toaba
         readonly ApiClient api;
         StatusService status;
         ContentService content;
+        GameDataService gameData;
 
         public string AppId { get; }
 
@@ -29,6 +30,13 @@ namespace Toaba
         {
             get => content ??= new ContentService(AppId, api);
             internal set => content = value;
+        }
+
+        /// <summary>Created on first use, for the bookmark set in Project Settings → Toaba.</summary>
+        internal GameDataService GameData
+        {
+            get => gameData ??= new GameDataService(AppId, api, ToabaSettings.Load()?.GameDataBookmark);
+            set => gameData = value;
         }
 
         public ToabaClient(string appId, string publishableKey)

@@ -12,6 +12,7 @@ namespace Toaba
         [SerializeField] string contentEnvironment;
         [SerializeField] string contentBucket;
         [SerializeField] string contentTag;
+        [SerializeField] string gameDataBookmark;
 
         public string AppId => appId;
         public string PublishableKey => publishableKey;
@@ -21,6 +22,9 @@ namespace Toaba
 
         public string ContentBucket => contentBucket;
         public string ContentTag => contentTag;
+
+        /// <summary>The bookmark the game data comes from; production when empty.</summary>
+        public string GameDataBookmark => gameDataBookmark;
 
         public static ToabaSettings Load() => Resources.Load<ToabaSettings>(ResourceName);
     }

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Toaba.Http;
@@ -15,9 +14,6 @@ namespace Toaba
     /// </summary>
     public sealed class ContentSet
     {
-        const int Attempts = 4;
-        const int Rounds = 3;
-
         readonly ApiClient api;
         readonly ContentStore store;
         readonly string tagPath;
@@ -157,7 +153,7 @@ namespace Toaba
                 var moved = await FetchAsync(missing.Files, missing.PartBytes, progress, cancellation);
                 if (moved == null)
                     break;
-                if (round == Rounds)
+                if (round == FileFetch.Rounds)
                     throw moved;
                 await api.WaitAsync(TimeSpan.FromSeconds(round), cancellation);
             }
@@ -188,7 +184,7 @@ namespace Toaba
                     cancellation);
                 if (moved == null)
                     return store.Stored(file.Sha256);
-                if (round == Rounds)
+                if (round == FileFetch.Rounds)
                     throw moved;
                 await api.WaitAsync(TimeSpan.FromSeconds(round), cancellation);
             }
@@ -220,98 +216,13 @@ namespace Toaba
             return latest = response.Status == 304 ? known : await Task.Run(() => Manifest.Read(response));
         }
 
-        // Downloads a few files at a time. Returns null when they all match the manifest, or why
-        // the manifest looks old: a file that doesn't match it or is gone means the tag moved.
-        async Task<ToabaException> FetchAsync(
-            List<ManifestEntry> files, long done, IProgress<ContentProgress> progress, CancellationToken cancellation)
-        {
-            var total = files.Sum(file => file.SizeBytes);
-            store.RequireSpace(total - done);
-            var queue = new Queue<ManifestEntry>(files);
-            ToabaException moved = null;
-            Exception failure = null;
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-
-            void Add(long bytes)
-            {
-                done += bytes;
-                progress?.Report(new ContentProgress(done, total));
-            }
-
-            async Task WorkAsync()
-            {
-                while (queue.Count > 0 && moved == null && failure == null)
-                {
-                    try
-                    {
-                        var file = queue.Dequeue();
-                        var stale = await store.OneAtATime(file.Sha256, () => FetchFileAsync(file, Add, stop.Token));
-                        moved ??= stale;
-                    }
-                    catch (Exception error)
-                    {
-                        failure ??= error;
-                        stop.Cancel();
-                    }
-                }
-            }
-
-            if (files.Count > 0)
-                Add(0);
-            await Task.WhenAll(Enumerable.Range(0, Math.Min(ContentStore.ParallelDownloads, files.Count)).Select(_ => WorkAsync()));
-            if (failure != null)
-                ExceptionDispatchInfo.Capture(failure).Throw();
-            return moved;
-        }
-
-        // Returns null when the file's bytes match the manifest, or why the manifest looks old.
-        // The bytes are stored under the hash they have, so a file of the release the tag moved
-        // to isn't downloaded twice.
-        async Task<ToabaException> FetchFileAsync(ManifestEntry file, Action<long> add, CancellationToken cancellation)
-        {
-            var reported = store.PartLength(file);
-
-            void Report(long length)
-            {
-                add(length - reported);
-                reported = length;
-            }
-
-            if (store.Has(file))
-            {
-                Report(file.SizeBytes);
-                return null;
-            }
-            for (var attempt = 1; ; attempt++)
-            {
-                try
-                {
-                    if (!store.HasWholePart(file))
-                        await api.DownloadAsync(FilePath(file.Path), store.Part(file.Sha256), Report, token(), cancellation);
-                    return await Task.Run(() => store.Keep(file.Sha256)) == file.Sha256
-                        ? null
-                        : new ToabaException(ErrorCodes.HashMismatch, $"{file.Path} doesn't match its SHA-256 in the manifest.");
-                }
-                catch (ToabaException error) when (attempt < Attempts && CanRetry(error))
-                {
-                    Report(store.PartLength(file));
-                    await api.WaitAsync(TimeSpan.FromSeconds(1 << (attempt - 1)), cancellation);
-                }
-                catch (ToabaException error) when (error.Status == 404)
-                {
-                    return error;
-                }
-            }
-        }
+        Task<ToabaException> FetchAsync(
+            List<ManifestEntry> files, long done, IProgress<ContentProgress> progress, CancellationToken cancellation) =>
+            FileFetch.FetchAsync(api, store, files, done, file => FilePath(file.Path), token, progress, cancellation);
 
         static ManifestEntry[] Under(string pathPrefix, ManifestEntry[] entries) => pathPrefix == null
             ? entries
             : entries.Where(entry => entry.Path.StartsWith(pathPrefix, StringComparison.Ordinal)).ToArray();
-
-        // An error with one of Toaba's codes, such as not_found, is final.
-        static bool CanRetry(ToabaException error) =>
-            error.Code == ErrorCodes.NetworkError || error.Code == ErrorCodes.UnexpectedResponse
-            || error.Status == 408 || error.Status == 429 || error.Status >= 500;
 
         string FilePath(string file) => tagPath + "/files/" + string.Join("/", file.Split('/').Select(Uri.EscapeDataString));
     }

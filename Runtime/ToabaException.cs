@@ -75,7 +75,10 @@ namespace Toaba
         /// </summary>
         public const string Unauthenticated = "unauthenticated";
 
-        /// <summary>The content's environment, bucket, tag or file doesn't exist.</summary>
+        /// <summary>
+        /// The content's environment, bucket, tag or file doesn't exist, or the game data's bookmark
+        /// serves nothing yet.
+        /// </summary>
         public const string NotFound = "not_found";
 
         /// <summary>The device doesn't have room for the download.</summary>
@@ -86,6 +89,12 @@ namespace Toaba
 
         /// <summary>A file on the device couldn't be read or written.</summary>
         public const string StorageError = "storage_error";
+
+        /// <summary>
+        /// The device has no game data yet, and the deploy needs a newer build of the game than
+        /// this one. Ask the player to update the game.
+        /// </summary>
+        public const string UpdateRequired = "update_required";
 
         // Handled by the SDK itself.
         internal const string InvalidAccessToken = "invalid_access_token";

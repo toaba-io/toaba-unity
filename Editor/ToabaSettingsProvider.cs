@@ -14,6 +14,9 @@ namespace Toaba.Editor
         static readonly GUIContent BucketLabel = new GUIContent("Bucket", "The bucket the Addressables build is uploaded to.");
         static readonly GUIContent TagLabel = new GUIContent("Tag", "Such as live-1.4, one for each client version. The latest tag moves with every release.");
 
+        static readonly GUIContent BookmarkLabel = new GUIContent(
+            "Bookmark", "The bookmark this build loads game data from, such as production. Production when empty.");
+
         const string Page = "Project/Toaba";
 
         static SerializedObject settings;
@@ -23,7 +26,7 @@ namespace Toaba.Editor
             new SettingsProvider(Page, SettingsScope.Project)
             {
                 guiHandler = _ => Draw(),
-                keywords = new[] { "Toaba", "App ID", "Publishable key", "Content", "Addressables" },
+                keywords = new[] { "Toaba", "App ID", "Publishable key", "Content", "Addressables", "Game data", "Bookmark" },
             };
 
         [MenuItem("Tools/Toaba/Settings")]
@@ -52,6 +55,9 @@ namespace Toaba.Editor
             EditorGUILayout.PropertyField(settings.FindProperty("contentEnvironment"), EnvironmentLabel);
             EditorGUILayout.PropertyField(settings.FindProperty("contentBucket"), BucketLabel);
             EditorGUILayout.PropertyField(settings.FindProperty("contentTag"), TagLabel);
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Game data", EditorStyles.boldLabel);
+            EditorGUILayout.PropertyField(settings.FindProperty("gameDataBookmark"), BookmarkLabel);
             if (settings.ApplyModifiedProperties())
                 AssetDatabase.SaveAssetIfDirty(settings.targetObject);
         }
