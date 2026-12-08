@@ -75,32 +75,28 @@ namespace Toaba
             return (missing, missing.Sum(PartLength));
         }
 
-        /// <summary>
-        /// Stores a downloaded part under the hash its bytes have, and returns that hash. In the
-        /// browser the hash is taken in slices, a frame apart.
-        /// </summary>
+        /// <summary>Stores a downloaded part under the hash its bytes have, and returns that hash.</summary>
         public async Task<string> KeepAsync(string sha256)
         {
             var part = Part(sha256);
-            string actual;
-            using (var stream = File.OpenRead(part))
-            using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
-            {
-                var buffer = new byte[64 * 1024];
-                var sliced = 0;
-                int read;
-                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
-                {
-                    hash.AppendData(buffer, 0, read);
-                    if ((sliced += read) < HashSlice)
-                        continue;
-                    sliced = 0;
-                    await Threads.Pause();
-                }
-                actual = Crypto.Hex(hash.GetHashAndReset());
-            }
+            var actual = await HashAsync(part);
             Replace(part, Stored(actual));
             return actual;
+        }
+
+        /// <summary>
+        /// Deletes the stored files whose bytes don't have their hash. A file is checked by its
+        /// size alone before a download, so a damaged one would otherwise be kept for good.
+        /// </summary>
+        public async Task DeleteDamagedAsync(IEnumerable<string> hashes)
+        {
+            foreach (var sha256 in hashes.Distinct())
+            {
+                var stored = Stored(sha256);
+                if (File.Exists(stored) && await HashAsync(stored) != sha256)
+                    TryDelete(stored);
+            }
+            Flush();
         }
 
         /// <summary>Marks a set as opened now, which keeps it for <see cref="SetLifetime"/>.</summary>
@@ -275,6 +271,25 @@ namespace Toaba
         {
             Directory.CreateDirectory(files);
             Directory.CreateDirectory(sets);
+        }
+
+        // In the browser the hash is taken in slices, a frame apart.
+        static async Task<string> HashAsync(string file)
+        {
+            using var stream = File.OpenRead(file);
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var buffer = new byte[64 * 1024];
+            var sliced = 0;
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                hash.AppendData(buffer, 0, read);
+                if ((sliced += read) < HashSlice)
+                    continue;
+                sliced = 0;
+                await Threads.Pause();
+            }
+            return Crypto.Hex(hash.GetHashAndReset());
         }
 
         static void Write<T>(string file, IEnumerable<string> hashes, T data) =>

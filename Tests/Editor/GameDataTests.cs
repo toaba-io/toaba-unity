@@ -97,6 +97,47 @@ namespace Toaba.Tests
             Assert.That(Names(5), Is.EqualTo(new[] { "Sword" }));
         }
 
+        // Overwrites a stored file with zeros of the same length.
+        void Damage(string sha256)
+        {
+            var stored = Path.Combine(backend.Folder, "files", sha256);
+            File.WriteAllBytes(stored, new byte[new FileInfo(stored).Length]);
+        }
+
+        [Test]
+        public async Task A_damaged_file_of_the_deploy_in_use_is_downloaded_again_at_the_next_launch()
+        {
+            await LoadedAsync(Part(2, 0, Hero(1, "Aria")), Part(2, 1, Hero(1001, "Cid")));
+            var damaged = backend.Parts[(2, 1)];
+            Damage(damaged);
+
+            Launch();
+            await gameData.LoadAsync();
+
+            Assert.That(Names(2), Is.EqualTo(new[] { "Aria", "Cid" }));
+            Assert.That(backend.ObjectRequests().Select(request => request.Path), Is.EqualTo(new[] { "/objects/" + damaged }));
+        }
+
+        [Test]
+        public async Task A_damaged_file_of_a_pending_deploy_is_downloaded_again_and_the_deploy_applies()
+        {
+            await LoadedAsync(Part(2, 0, Hero(1, "Aria")));
+            backend.Deploy("change_2", Part(2, 0, Hero(1, "Aria II")));
+            await gameData.CheckAsync();
+            var damaged = backend.Parts[(2, 0)];
+            Damage(damaged);
+            backend.Server.ClearRequests();
+
+            Launch();
+            await gameData.LoadAsync();
+            Assert.That(Names(2), Is.EqualTo(new[] { "Aria" }));
+            await gameData.CheckAsync();
+
+            Assert.That(backend.ObjectRequests().Select(request => request.Path), Is.EqualTo(new[] { "/objects/" + damaged }));
+            Assert.That(await gameData.ApplyAsync(), Is.True);
+            Assert.That(Names(2), Is.EqualTo(new[] { "Aria II" }));
+        }
+
         [Test]
         public async Task A_first_launch_with_no_deploy_or_no_connection_has_no_data()
         {

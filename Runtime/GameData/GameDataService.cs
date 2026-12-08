@@ -115,7 +115,7 @@ namespace Toaba
                     if (Load(pending: false) is { } current)
                         try
                         {
-                            snapshot = await Threads.RunAsync(() => GameDataSnapshot.ReadAsync(current, store.Stored, log));
+                            snapshot = await ReadAsync(current);
                         }
                         catch (Exception error) when (Unreadable(error))
                         {
@@ -166,9 +166,29 @@ namespace Toaba
         // Reads a deploy and makes it the one in use, in place of the pending one. Runs in the store's turn.
         async Task UseAsync(GameDataRecord record)
         {
-            var read = await Threads.RunAsync(() => GameDataSnapshot.ReadAsync(record, store.Stored, log));
+            var read = await ReadAsync(record);
             await Threads.Run(() => store.Switch(key, record.Hashes(), record));
             snapshot = read;
+        }
+
+        // Reads a deploy. When it can't, its damaged files are deleted, so the next download fetches them again.
+        async Task<GameDataSnapshot> ReadAsync(GameDataRecord record)
+        {
+            try
+            {
+                return await Threads.RunAsync(() => GameDataSnapshot.ReadAsync(record, store.Stored, log));
+            }
+            catch (Exception error) when (Unreadable(error))
+            {
+                // Without its manifest, only the manifest's file is known.
+                var hashes = record.Manifest == null ? new[] { record.ManifestFile.Sha256 } : record.Hashes();
+                await Threads.RunAsync(async () =>
+                {
+                    await store.DeleteDamagedAsync(hashes);
+                    return true;
+                });
+                throw;
+            }
         }
 
         // Runs in the store's turn.
