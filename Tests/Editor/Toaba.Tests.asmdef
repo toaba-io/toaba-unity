@@ -5,6 +5,7 @@
         "Toaba",
         "Toaba.Addressables",
         "Toaba.Addressables.Editor",
+        "Toaba.Editor",
         "Unity.Addressables",
         "Unity.Addressables.Editor",
         "Unity.ResourceManager",

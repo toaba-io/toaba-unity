@@ -5,6 +5,7 @@
 - `Toaba.GameData`: the game data deployed to a bookmark, kept on the device and updated in the
   background.
 - Generated game data code: typed reads with `All`, `Get`, `TryGet`, `Find` and `TryFind`.
+- **Tools → Toaba → Generate Game Data Code** writes that code into `Assets/Toaba/Generated/`.
 - `Toaba.Content`: downloads a bucket's tag to the device and keeps it up to date.
 - `Toaba.Content.SetBucketToken` for private buckets.
 - Addressables load remote bundles from Toaba; **Tools → Toaba → Set Up Addressables**.

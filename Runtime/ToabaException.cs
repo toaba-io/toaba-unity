@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
 
 namespace Toaba
 {
@@ -21,13 +22,17 @@ namespace Toaba
 
         public string RequestId { get; }
 
+        /// <summary>The error's JSON body, or null.</summary>
+        internal JObject Body { get; }
+
         internal ToabaException(
             string code,
             string message,
             int status = 0,
             IReadOnlyDictionary<string, IReadOnlyList<string>> fieldErrors = null,
             TimeSpan? retryAfter = null,
-            string requestId = null)
+            string requestId = null,
+            JObject body = null)
             : base(message)
         {
             Code = code;
@@ -35,6 +40,7 @@ namespace Toaba
             FieldErrors = fieldErrors ?? new Dictionary<string, IReadOnlyList<string>>();
             RetryAfter = retryAfter;
             RequestId = requestId;
+            Body = body;
         }
     }
 
@@ -98,6 +104,10 @@ namespace Toaba
 
         /// <summary>The game data was read before <see cref="GameData.LoadAsync"/> completed.</summary>
         public const string GameDataNotLoaded = "game_data_not_loaded";
+
+        // Explained by Tools → Toaba → Generate Game Data Code.
+        internal const string Forbidden = "forbidden";
+        internal const string NamesClash = "names_clash";
 
         // Handled by the SDK itself.
         internal const string InvalidAccessToken = "invalid_access_token";

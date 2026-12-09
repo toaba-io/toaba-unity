@@ -269,7 +269,7 @@ namespace Toaba.Http
             var code = Text(body?["error"]) ?? (status == 429 ? ErrorCodes.RateLimited : ErrorCodes.UnexpectedResponse);
             var message = Text(body?["message"]) ?? $"Toaba answered {status}: {code}";
             return new ToabaException(
-                code, message, status, FieldErrors(errors), retryAfter, web.GetResponseHeader("x-request-id"));
+                code, message, status, FieldErrors(errors), retryAfter, web.GetResponseHeader("x-request-id"), body);
         }
 
         static Dictionary<string, IReadOnlyList<string>> FieldErrors(JObject errors)

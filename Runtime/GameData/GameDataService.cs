@@ -14,6 +14,10 @@ namespace Toaba
     {
         public const string DefaultBookmark = "production";
 
+        /// <summary>The bookmark trimmed, or production when empty.</summary>
+        internal static string BookmarkOrDefault(string bookmark) =>
+            string.IsNullOrWhiteSpace(bookmark) ? DefaultBookmark : bookmark.Trim();
+
         readonly ApiClient api;
         readonly HashStore store;
         readonly FileFetch fetch;
@@ -53,7 +57,7 @@ namespace Toaba
             Func<string, long?> freeSpace = null,
             AppLifecycle lifecycle = null)
         {
-            Bookmark = string.IsNullOrWhiteSpace(bookmark) ? DefaultBookmark : bookmark.Trim();
+            Bookmark = BookmarkOrDefault(bookmark);
             var app = Uri.EscapeDataString(appId);
             bookmarkPath = $"/v1/game_data/apps/{app}/bookmarks/{Uri.EscapeDataString(Bookmark)}";
             var filesPath = $"/v1/game_data/apps/{app}/files/";

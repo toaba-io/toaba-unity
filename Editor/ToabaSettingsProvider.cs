@@ -16,8 +16,10 @@ namespace Toaba.Editor
 
         static readonly GUIContent BookmarkLabel = new GUIContent(
             "Bookmark", "The bookmark this build loads game data from, such as production. Production when empty.");
+        static readonly GUIContent NamespaceLabel = new GUIContent(
+            "Namespace", "The C# namespace of the code Tools → Toaba → Generate Game Data Code writes. GameDefinitions when empty.");
 
-        const string Page = "Project/Toaba";
+        internal const string Page = "Project/Toaba";
 
         static SerializedObject settings;
 
@@ -26,7 +28,7 @@ namespace Toaba.Editor
             new SettingsProvider(Page, SettingsScope.Project)
             {
                 guiHandler = _ => Draw(),
-                keywords = new[] { "Toaba", "App ID", "Publishable key", "Content", "Addressables", "Game data", "Bookmark" },
+                keywords = new[] { "Toaba", "App ID", "Publishable key", "Content", "Addressables", "Game data", "Bookmark", "Namespace" },
             };
 
         [MenuItem("Tools/Toaba/Settings")]
@@ -58,6 +60,7 @@ namespace Toaba.Editor
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Game data", EditorStyles.boldLabel);
             EditorGUILayout.PropertyField(settings.FindProperty("gameDataBookmark"), BookmarkLabel);
+            EditorGUILayout.PropertyField(settings.FindProperty("gameDataNamespace"), NamespaceLabel);
             if (settings.ApplyModifiedProperties())
                 AssetDatabase.SaveAssetIfDirty(settings.targetObject);
         }

@@ -6,7 +6,8 @@ namespace Toaba
     /// <summary>What generated game data code was made from, and how it reads each template.</summary>
     public static class GameDataSchema
     {
-        const int Format = 1;
+        /// <summary>The format of generated code this SDK reads.</summary>
+        internal const int Format = 1;
 
         // Never reset with the SDK's other statics: generated code registers at the same stage.
         static volatile GameDataRegistration registered;

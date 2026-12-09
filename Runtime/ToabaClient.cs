@@ -74,7 +74,7 @@ namespace Toaba
             return new ToabaClient(settings.AppId, settings.PublishableKey);
         }
 
-        static bool HasKeys(ToabaSettings settings) =>
+        internal static bool HasKeys(ToabaSettings settings) =>
             settings != null && !string.IsNullOrWhiteSpace(settings.AppId) && !string.IsNullOrWhiteSpace(settings.PublishableKey);
 
         internal static string Required(string value, string name) =>
