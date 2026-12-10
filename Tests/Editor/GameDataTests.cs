@@ -446,6 +446,40 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task An_ownable_reference_resolves_to_the_instance_of_whichever_ownable_template_has_its_number()
+        {
+            await LoadedAsync(
+                Part(2, 0, Hero(1, "knight")),
+                Part(4, 0, Instance(1, ("r1r2r3r4", 21), ("l1l2l3l4", new[] { 22, 21, 1, 99 }))),
+                Part(6, 0, Instance(21)),
+                Part(7, 0, Instance(22)));
+
+            var settings = GameData.Get<Settings>();
+            var gold = GameData.Get<Currency>(21);
+
+            Assert.That(settings.Reward.Value, Is.SameAs(gold));
+            Assert.That(settings.Loot.Take(2).Select(loot => loot.Value), Is.EqualTo(new IOwnable[] { GameData.Get<Shard>(22), gold }));
+            // A hero isn't ownable, and no instance is numbered 99.
+            var missing = settings.Loot.Skip(2).Select(loot => Assert.Throws<ToabaException>(() => _ = loot.Value).Code).ToArray();
+            Assert.That(missing, Is.EqualTo(new[] { ErrorCodes.NotFound, ErrorCodes.NotFound }));
+            Assert.That(Assert.Throws<ToabaException>(() => _ = default(Ref<IOwnable>).Value).Code, Is.EqualTo(ErrorCodes.NotFound));
+            Assert.That(warnings, Is.Empty);
+        }
+
+        [Test]
+        public async Task A_counter_is_kept_for_its_instance_or_once_on_a_singleton()
+        {
+            await LoadedAsync(Part(2, 0, Hero(1, "knight"), Hero(2, "mage")), Part(4, 0, Instance(1)), Part(6, 0, Instance(21)));
+
+            var knight = GameData.Get<Hero>(1);
+
+            Assert.That((knight.Wins.Number, knight.Wins.Subject), Is.EqualTo((31L, 1L)));
+            Assert.That(GameData.Get<Currency>(21).BoughtToday, Is.EqualTo(new PlayerCounter(33, 21)));
+            Assert.That(GameData.Get<Settings>().DailyPulls, Is.EqualTo(new PlayerCounter(32, 0)));
+            Assert.That(knight.Wins == GameData.Get<Hero>(1).Wins && knight.Wins != GameData.Get<Hero>(2).Wins, Is.True);
+        }
+
+        [Test]
         public async Task A_registration_survives_the_SDKs_reset_and_a_later_one_reads_from_the_next_deploy()
         {
             // As entering Play Mode does, through ResetShared.

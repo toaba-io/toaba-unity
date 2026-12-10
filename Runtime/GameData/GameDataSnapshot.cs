@@ -7,48 +7,26 @@ namespace Toaba
     // changes once read, and holds no rows.
     internal sealed class GameDataSnapshot
     {
-        readonly IReadOnlyDictionary<Type, GameDataTable> tables;
-        readonly string refusal;
+        readonly GameDataDeploy deploy;
 
         public string ManifestSha256 { get; }
         public string Change { get; }
         public DateTimeOffset DeployTime { get; }
         public string DefinitionsSha256 { get; }
 
-        /// <param name="tables">The tables of the registered types, by type.</param>
-        /// <param name="refusal">Why generated code's registration was refused, or null.</param>
-        public GameDataSnapshot(
-            string manifestSha256,
-            string change,
-            DateTimeOffset deployTime,
-            string definitionsSha256,
-            IReadOnlyDictionary<Type, GameDataTable> tables,
-            string refusal)
+        /// <param name="deploy">The deploy read, which holds the registered types' tables.</param>
+        public GameDataSnapshot(string manifestSha256, string change, DateTimeOffset deployTime, string definitionsSha256, GameDataDeploy deploy)
         {
             ManifestSha256 = manifestSha256;
             Change = change;
             DeployTime = deployTime;
             DefinitionsSha256 = definitionsSha256;
-            this.tables = tables;
-            this.refusal = refusal;
+            this.deploy = deploy;
         }
 
-        public GameDataDocumentTable<T> Documents<T>() where T : GameDataDocument => (GameDataDocumentTable<T>)Table(typeof(T));
+        public GameDataDocumentTable<T> Documents<T>() where T : GameDataDocument => (GameDataDocumentTable<T>)deploy.Registered(typeof(T));
 
-        public GameDataSingletonTable<T> Singleton<T>() where T : GameDataSingleton => (GameDataSingletonTable<T>)Table(typeof(T));
-
-        GameDataTable Table(Type type) =>
-            tables.TryGetValue(type, out var table) ? table : throw NotRegistered(type, tables.Count, refusal);
-
-        /// <summary>Why a deploy has no table of a type.</summary>
-        /// <param name="registered">How many types the deploy was read through.</param>
-        public static InvalidOperationException NotRegistered(Type type, int registered, string refusal) =>
-            new InvalidOperationException(
-                refusal
-                ?? (registered == 0
-                    ? "No generated game data code is registered. Generate the game data code."
-                    : $"{type.Name} isn't a registered game data type. Generated game data code registers its types as the game starts; " +
-                      "a type registered later is read from the next deploy the game moves to."));
+        public GameDataSingletonTable<T> Singleton<T>() where T : GameDataSingleton => (GameDataSingletonTable<T>)deploy.Registered(typeof(T));
     }
 
     // A template's instances, read into its registered type.
@@ -67,7 +45,16 @@ namespace Toaba
         public abstract void Add(GameDataRow row);
     }
 
-    internal sealed class GameDataDocumentTable<T> : GameDataTable where T : GameDataDocument
+    // A document table, as a reference to an interface reads it.
+    internal interface IGameDataDocuments
+    {
+        IGameDataDocument Get(long number);
+
+        /// <summary>The document with a number, or null.</summary>
+        IGameDataDocument Search(long number);
+    }
+
+    internal sealed class GameDataDocumentTable<T> : GameDataTable, IGameDataDocuments where T : GameDataDocument
     {
         readonly Func<GameDataRow, T> read;
         readonly string keyParameter;
@@ -101,6 +88,10 @@ namespace Toaba
             if (keys != null && row.Value(keyParameter).Text() is { } found)
                 keys.TryAdd(found, document);
         }
+
+        IGameDataDocument IGameDataDocuments.Get(long number) => Get(number);
+
+        IGameDataDocument IGameDataDocuments.Search(long number) => Search(number);
 
         public T Get(long number) => Search(number)
             ?? throw new ToabaException(ErrorCodes.NotFound, $"The game data has no instance {number} of template {Type.Label}.");

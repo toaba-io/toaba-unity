@@ -5,6 +5,8 @@
 - `Toaba.GameData`: the game data deployed to a bookmark, kept on the device and updated in the
   background.
 - Generated game data code: typed reads with `All`, `Get`, `TryGet`, `Find` and `TryFind`.
+- Ownable templates implement `IOwnable`, counters are `PlayerCounter` properties, and an ownable
+  parameter is a `Ref<IOwnable>`.
 - **Tools → Toaba → Generate Game Data Code** writes that code into `Assets/Toaba/Generated/`.
 - `Toaba.Content`: downloads a bucket's tag to the device and keeps it up to date.
 - `Toaba.Content.SetBucketToken` for private buckets.

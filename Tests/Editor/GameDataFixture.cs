@@ -1,5 +1,6 @@
 // Written by hand as generated game data code is, for template 2 (Hero, keyed by k3x9ab2f),
-// the component Stats, the value set Rarity and the singleton template 4 (Settings).
+// the component Stats, the value set Rarity, the singleton template 4 (Settings) and the ownable
+// templates 6 (Currency) and 7 (Shard).
 // Register_ has no RuntimeInitializeOnLoadMethod: tests register it themselves.
 namespace Toaba.Tests.GameDefinitions
 {
@@ -31,6 +32,7 @@ namespace Toaba.Tests.GameDefinitions
         public Stats Bonus { get; private set; }
         public global::System.TimeSpan Cooldown { get; private set; }
         public global::System.Collections.Generic.IReadOnlyList<global::Toaba.Ref<Hero>> Friends { get; private set; }
+        public global::Toaba.PlayerCounter Wins => new global::Toaba.PlayerCounter(31, Number);
 
         internal static Hero Read(global::Toaba.GameDataRow row) => new Hero
         {
@@ -51,12 +53,29 @@ namespace Toaba.Tests.GameDefinitions
     {
         public int MaxLevel { get; private set; }
         public global::Toaba.Ref<Hero> Starter { get; private set; }
+        public global::Toaba.Ref<global::Toaba.IOwnable> Reward { get; private set; }
+        public global::System.Collections.Generic.IReadOnlyList<global::Toaba.Ref<global::Toaba.IOwnable>> Loot { get; private set; }
+        public global::Toaba.PlayerCounter DailyPulls => new global::Toaba.PlayerCounter(32, 0);
 
         internal static Settings Read(global::Toaba.GameDataRow row) => new Settings
         {
             MaxLevel = row.Value("n1n2n3n4").Integer() ?? 50,
             Starter = global::Toaba.Ref<Hero>.Of(row.Value("s5s6s7s8")),
+            Reward = global::Toaba.Ref<global::Toaba.IOwnable>.Of(row.Value("r1r2r3r4")),
+            Loot = global::Toaba.GameDataList.Of(row.Value("l1l2l3l4").List(), v => global::Toaba.Ref<global::Toaba.IOwnable>.Of(v)),
         };
+    }
+
+    public sealed partial class Currency : global::Toaba.GameDataDocument, global::Toaba.IOwnable
+    {
+        public global::Toaba.PlayerCounter BoughtToday => new global::Toaba.PlayerCounter(33, Number);
+
+        internal static Currency Read(global::Toaba.GameDataRow row) => new Currency();
+    }
+
+    public sealed partial class Shard : global::Toaba.GameDataDocument, global::Toaba.IOwnable
+    {
+        internal static Shard Read(global::Toaba.GameDataRow row) => new Shard();
     }
 
     internal static class GameDataSchema_
@@ -64,7 +83,9 @@ namespace Toaba.Tests.GameDefinitions
         internal static void Register_(string bookmark = "staging", string definitionsSha256 = "") => global::Toaba.GameDataSchema.Register(
             bookmark, definitionsSha256, 1,
             global::Toaba.GameDataType.Document<Hero>(2, "Hero", global::Toaba.Tests.GameDefinitions.Hero.Read, key: "k3x9ab2f"),
-            global::Toaba.GameDataType.Singleton<Settings>(4, "Settings", global::Toaba.Tests.GameDefinitions.Settings.Read));
+            global::Toaba.GameDataType.Singleton<Settings>(4, "Settings", global::Toaba.Tests.GameDefinitions.Settings.Read),
+            global::Toaba.GameDataType.Document<Currency>(6, "Currency", global::Toaba.Tests.GameDefinitions.Currency.Read),
+            global::Toaba.GameDataType.Document<Shard>(7, "Shard", global::Toaba.Tests.GameDefinitions.Shard.Read));
 
         internal static Rarity Rarity_Of(string id, Rarity absent = default) => id switch
         {
