@@ -90,15 +90,15 @@ namespace Toaba.Tests
         [Test]
         public async Task The_answers_files_are_written_into_the_folder_and_an_unchanged_answer_changes_nothing()
         {
-            AnswerFiles(("GameData.g.cs", "namespace GameDefinitions { }\n"), ("Extra/Two.g.cs", "// two\n"));
-            AnswerFiles(("GameData.g.cs", "namespace GameDefinitions { }\n"), ("Extra/Two.g.cs", "// two\n"));
+            AnswerFiles(("GameData.g.cs", "namespace GameDefinitions { }\n"), ("Values/Hero.g.cs", "// two\n"));
+            AnswerFiles(("GameData.g.cs", "namespace GameDefinitions { }\n"), ("Values/Hero.g.cs", "// two\n"));
 
             var (code, changed) = await Generator().GenerateAsync(folder);
 
             Assert.That(Contents(), Is.EqualTo(new Dictionary<string, string>
             {
                 ["GameData.g.cs"] = "namespace GameDefinitions { }\n",
-                ["Extra/Two.g.cs"] = "// two\n",
+                ["Values/Hero.g.cs"] = "// two\n",
             }));
             Assert.That((code.Bookmark, code.Files.Count, changed), Is.EqualTo(("production", 2, true)));
             Assert.That((await Generator().GenerateAsync(folder)).Changed, Is.False);
@@ -141,9 +141,13 @@ namespace Toaba.Tests
         }
 
         [Test]
-        public async Task A_path_outside_the_folder_or_not_a_generated_file_refuses_the_whole_answer()
+        public async Task A_path_with_a_bad_name_or_not_a_generated_file_refuses_the_whole_answer()
         {
-            var unsafePaths = new[] { "../Escape.g.cs", "Sub/../../Escape.g.cs", "/tmp/Escape.g.cs", "", "Hero.cs", "GameData.g.cs.meta" };
+            var unsafePaths = new[]
+            {
+                "../Escape.g.cs", "Values/../Hero.g.cs", "./Hero.g.cs", "Values//Hero.g.cs", "/Hero.g.cs",
+                "Values\\Hero.g.cs", "C:Hero.g.cs", "Hero\u0001.g.cs", "Hero.cs",
+            };
             Put("GameData.g.cs", "// old");
             Put("GameData.g.cs.meta", "guid: kept");
             Put("Hero.cs", "// mine");

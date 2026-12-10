@@ -21,16 +21,15 @@ namespace Toaba.Editor
         const string Generated = ".g.cs";
         const string Settings = "Project Settings → Toaba";
         static readonly Encoding Utf8 = new UTF8Encoding(false);
+        static readonly char[] UnsafeCharacters = { '\\', ':' };
 
         static bool running;
 
         readonly ApiClient api;
         readonly string path;
 
-        /// <summary>The bookmark the code is generated from.</summary>
         public string Bookmark { get; }
 
-        /// <summary>The namespace of the generated code.</summary>
         public string Namespace { get; }
 
         /// <param name="bookmark">Production when empty.</param>
@@ -101,10 +100,7 @@ namespace Toaba.Editor
             }
         }
 
-        /// <summary>
-        /// Asks Toaba for the code generated from the bookmark's deploy and writes it into
-        /// <paramref name="folder"/>. Returns the code and whether any file changed.
-        /// </summary>
+        /// <summary>Returns the code and whether any file changed.</summary>
         public async Awaitable<(GameDataCode Code, bool Changed)> GenerateAsync(string folder, CancellationToken cancellation = default)
         {
             var code = await api.SendAsync<GameDataCode>("GET", path, cancellation: cancellation);
@@ -112,82 +108,95 @@ namespace Toaba.Editor
         }
 
         /// <summary>
-        /// Writes <paramref name="files"/> into <paramref name="folder"/> and deletes the generated
-        /// files they don't name, with their .meta and the folders left empty. Other files, and the
-        /// .meta of each file that stays, are kept. Writes nothing when a path isn't a generated
-        /// file inside the folder. Returns whether anything was written or deleted.
+        /// Writes the files that changed, then deletes the generated files the answer doesn't
+        /// name, with their .meta and the folders that leaves empty. Writes nothing when a path
+        /// isn't a generated file inside the folder. Returns whether anything changed.
         /// </summary>
         internal static bool Write(string folder, IReadOnlyList<GameDataCodeFile> files)
         {
-            if (files == null || files.Count == 0 || files.Any(file => file?.Content == null))
+            if (files == null || files.Any(file => file?.Content == null))
                 throw new ToabaException(ErrorCodes.UnexpectedResponse, "Toaba's answer has no game data code. Nothing was written.");
+            var refused = files.FirstOrDefault(file => !GeneratedPath(file.Path));
+            if (refused != null)
+                throw new ToabaException(
+                    ErrorCodes.UnexpectedResponse,
+                    $"Toaba's answer names \"{refused.Path}\", which isn't a {Generated} file inside {folder}. Nothing was written.");
+
             var root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
                 + Path.DirectorySeparatorChar;
-            var targets = new Dictionary<string, string>();
-            foreach (var file in files)
-            {
-                var target = file.Path == null ? null : Path.GetFullPath(Path.Combine(root, file.Path));
-                if (target == null || !target.StartsWith(root, StringComparison.Ordinal) || !target.EndsWith(Generated, StringComparison.Ordinal))
-                    throw new ToabaException(
-                        ErrorCodes.UnexpectedResponse,
-                        $"Toaba's answer names \"{file.Path}\", which isn't a {Generated} file inside {folder}. Nothing was written.");
-                targets[target] = file.Content;
-            }
+            var targets = files
+                .GroupBy(file => root + file.Path.Replace('/', Path.DirectorySeparatorChar))
+                .ToDictionary(group => group.Key, group => Utf8.GetBytes(group.Last().Content));
+            var written = targets.Where(target => !Unchanged(target.Key, target.Value)).ToList();
+            var removed = (Directory.Exists(root)
+                    ? Directory.EnumerateFiles(root, "*" + Generated, SearchOption.AllDirectories)
+                    : Enumerable.Empty<string>())
+                .Where(file => file.EndsWith(Generated, StringComparison.Ordinal) && !targets.ContainsKey(file))
+                .ToList();
 
-            var changed = false;
-            foreach (var target in targets)
+            foreach (var (target, bytes) in written)
             {
-                var bytes = Utf8.GetBytes(target.Value);
-                // An unchanged file keeps its time, so Unity doesn't import it again.
-                if (File.Exists(target.Key) && new FileInfo(target.Key).Length == bytes.Length
-                    && File.ReadAllBytes(target.Key).AsSpan().SequenceEqual(bytes))
-                    continue;
-                Directory.CreateDirectory(Path.GetDirectoryName(target.Key));
-                File.WriteAllBytes(target.Key, bytes);
-                changed = true;
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                File.WriteAllBytes(target, bytes);
             }
-            foreach (var file in Directory.GetFiles(root, "*" + Generated, SearchOption.AllDirectories))
+            foreach (var file in removed)
             {
-                if (!file.EndsWith(Generated, StringComparison.Ordinal) || targets.ContainsKey(file))
-                    continue;
                 File.Delete(file);
                 File.Delete(file + ".meta");
-                changed = true;
-                for (var directory = Path.GetDirectoryName(file);
-                     directory.Length >= root.Length && !Directory.EnumerateFileSystemEntries(directory).Any();
-                     directory = Path.GetDirectoryName(directory))
-                {
-                    Directory.Delete(directory);
-                    File.Delete(directory + ".meta");
-                }
             }
-            return changed;
+            foreach (var directory in removed.SelectMany(file => Folders(root, file)).Distinct().OrderByDescending(d => d.Length))
+                Prune(directory);
+            return written.Count + removed.Count > 0;
         }
 
-        /// <summary>What a failed generation means and what to do about it.</summary>
+        // An unchanged file keeps its time, so Unity doesn't import it again.
+        static bool Unchanged(string file, byte[] bytes) =>
+            File.Exists(file)
+            && new FileInfo(file).Length == bytes.Length
+            && File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes);
+
+        static IEnumerable<string> Folders(string root, string file)
+        {
+            var names = file.Substring(root.Length).Split(Path.DirectorySeparatorChar);
+            return Enumerable.Range(1, names.Length - 1)
+                .Select(count => root + string.Join(Path.DirectorySeparatorChar.ToString(), names.Take(count)));
+        }
+
+        static void Prune(string directory)
+        {
+            if (!Directory.Exists(directory) || Directory.EnumerateFileSystemEntries(directory).Any())
+                return;
+            Directory.Delete(directory);
+            File.Delete(directory + ".meta");
+        }
+
+        // The same rule on every platform: names separated by "/", ending in .g.cs.
+        static bool GeneratedPath(string file) =>
+            file != null
+            && file.EndsWith(Generated, StringComparison.Ordinal)
+            && file.Split('/').All(name =>
+                name.Length > 0 && name != "." && name != ".."
+                && name.IndexOfAny(UnsafeCharacters) < 0 && !name.Any(char.IsControl));
+
         internal string Explain(Exception error)
         {
             var toaba = error as ToabaException;
-            switch (toaba?.Code)
+            return toaba?.Code switch
             {
-                case ErrorCodes.NotFound:
-                    return $"Bookmark {Bookmark} has no deploy. Deploy the catalog to it first, or set another bookmark in {Settings}.";
-                case ErrorCodes.NamesClash:
-                    var clashes = (toaba.Body?["clashes"] as JArray)?.Select(clash => "- " + clash) ?? Enumerable.Empty<string>();
-                    return "Some names in the catalog become the same name in C#. Rename one of each, deploy, and generate again:\n"
-                        + string.Join("\n", clashes);
-                case ErrorCodes.ValidationFailed when toaba.FieldErrors.TryGetValue("namespace", out var messages):
-                    return $"The namespace {Namespace} was refused: {string.Join(", ", messages)}. Change it under Game data in {Settings}.";
-                case ErrorCodes.Unauthenticated:
-                case ErrorCodes.Forbidden:
-                    return $"Toaba refused the app ID or publishable key. Check them in {Settings}.";
-                default:
-                    return $"Couldn't generate the game data code ({toaba?.Code ?? error.GetType().Name}). Try again.\n\n{error.Message}";
-            }
+                ErrorCodes.NotFound =>
+                    $"Bookmark {Bookmark} has no deploy. Deploy the catalog to it first, or set another bookmark in {Settings}.",
+                ErrorCodes.NamesClash =>
+                    "Some names in the catalog become the same name in C#. Rename one of each, deploy, and generate again:\n"
+                    + string.Join("\n", (toaba.Body?["clashes"] as JArray)?.Select(clash => "- " + clash) ?? Enumerable.Empty<string>()),
+                ErrorCodes.ValidationFailed when toaba.FieldErrors.TryGetValue("namespace", out var messages) =>
+                    $"The namespace {Namespace} was refused: {string.Join(", ", messages)}. Change it under Game data in {Settings}.",
+                ErrorCodes.Unauthenticated or ErrorCodes.Forbidden =>
+                    $"Toaba refused the app ID or publishable key. Check them in {Settings}.",
+                _ => $"Couldn't generate the game data code ({toaba?.Code ?? error.GetType().Name}). Try again.\n\n{error.Message}",
+            };
         }
     }
 
-    /// <summary>The code generated from a bookmark's deploy.</summary>
     internal sealed class GameDataCode
     {
         public string Bookmark { get; set; }
