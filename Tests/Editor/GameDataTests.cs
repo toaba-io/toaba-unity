@@ -83,7 +83,6 @@ namespace Toaba.Tests
             Assert.That(Keys(), Is.EqualTo(new[] { "Aria", "Bo", "Cid" }));
             Assert.That(GameData.Get<Settings>().MaxLevel, Is.EqualTo(60));
             Assert.That(GameData.ChangeId, Is.EqualTo("change_1"));
-            Assert.That(GameData.DeployTime, Is.EqualTo(new DateTimeOffset(2026, 11, 15, 10, 42, 7, 120, TimeSpan.Zero)));
             Assert.That(GameData.DefinitionsSha256, Is.EqualTo(backend.Definitions));
             Assert.That(backend.BookmarkRequests(), Has.Length.EqualTo(1));
             Assert.That(backend.ObjectRequests(), Has.Length.EqualTo(5));

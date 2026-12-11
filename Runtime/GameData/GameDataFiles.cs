@@ -11,27 +11,16 @@ namespace Toaba
     [Preserve]
     internal sealed class GameDataBookmark
     {
-        public GameDataChange Change;
         public string MinClientVersion;
         public StoredFile Manifest;
-
-        [JsonIgnore]
-        public DateTimeOffset DeployTime;
 
         public static GameDataBookmark Read(ApiResponse response)
         {
             var bookmark = response.Data<GameDataBookmark>();
-            if (!(Json.Time(bookmark?.Change?.DeployTime) is { } deployTime) || !(bookmark.Manifest?.IsValid() ?? false))
+            if (!(bookmark?.Manifest?.IsValid() ?? false))
                 throw new ToabaException(ErrorCodes.UnexpectedResponse, "Couldn't read the game data's bookmark.");
-            bookmark.DeployTime = deployTime;
             return bookmark;
         }
-    }
-
-    [Preserve]
-    internal sealed class GameDataChange
-    {
-        public string DeployTime;
     }
 
     // A deploy's manifest file: the parts of each template's instances.
@@ -88,12 +77,11 @@ namespace Toaba
         public int Part;
     }
 
-    // A deploy on the device: its manifest and when it was deployed.
+    // A deploy on the device: its manifest.
     [Preserve]
     internal sealed class GameDataRecord
     {
         public StoredFile ManifestFile;
-        public DateTimeOffset DeployTime;
 
         /// <summary>The manifest, once read.</summary>
         [JsonIgnore]

@@ -48,9 +48,6 @@ namespace Toaba
         /// <summary>The ID of the deploy in use.</summary>
         public static string ChangeId => Service.Snapshot.Change;
 
-        /// <summary>When the deploy in use was deployed.</summary>
-        public static DateTimeOffset DeployTime => Service.Snapshot.DeployTime;
-
         /// <summary>The SHA-256 of the definitions the deploy in use was made from.</summary>
         public static string DefinitionsSha256 => Service.Snapshot.DefinitionsSha256;
 

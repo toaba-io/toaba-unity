@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 
 namespace Toaba
@@ -11,15 +10,13 @@ namespace Toaba
 
         public string ManifestSha256 { get; }
         public string Change { get; }
-        public DateTimeOffset DeployTime { get; }
         public string DefinitionsSha256 { get; }
 
         /// <param name="deploy">The deploy read, which holds the registered types' tables.</param>
-        public GameDataSnapshot(string manifestSha256, string change, DateTimeOffset deployTime, string definitionsSha256, GameDataDeploy deploy)
+        public GameDataSnapshot(string manifestSha256, string change, string definitionsSha256, GameDataDeploy deploy)
         {
             ManifestSha256 = manifestSha256;
             Change = change;
-            DeployTime = deployTime;
             DefinitionsSha256 = definitionsSha256;
             this.deploy = deploy;
         }

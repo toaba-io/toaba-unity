@@ -264,7 +264,7 @@ namespace Toaba
             moved = await fetch.FetchAsync(missing.Files, missing.PartBytes, null, CancellationToken.None);
             if (moved != null)
                 return (null, moved);
-            var record = new GameDataRecord { ManifestFile = manifestFile, DeployTime = bookmark.DeployTime, Manifest = manifest };
+            var record = new GameDataRecord { ManifestFile = manifestFile, Manifest = manifest };
             await store.InTurn(async () =>
             {
                 if (IsLoaded)
