@@ -17,7 +17,7 @@ namespace Toaba.Editor
     {
         internal const string Folder = "Assets/Toaba/Generated";
         internal const string DefaultNamespace = "GameDefinitions";
-        const string Target = "csharp-unity";
+        const string Target = "csharp";
         const string Generated = ".g.cs";
         const string Settings = "Project Settings → Toaba";
         static readonly Encoding Utf8 = new UTF8Encoding(false);

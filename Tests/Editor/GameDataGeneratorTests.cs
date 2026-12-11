@@ -39,7 +39,7 @@ namespace Toaba.Tests
             {
                 Data = new
                 {
-                    Target = "csharp-unity",
+                    Target = "csharp",
                     Format = 1,
                     Bookmark = "production",
                     DefinitionsSha256 = "7ab1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1",
@@ -81,8 +81,8 @@ namespace Toaba.Tests
             var queries = requests.Select(request => ApiClient.ParseQuery(request.Target)).ToArray();
             Assert.That(queries.Select(query => (query["target"], query["format"], query["namespace"])), Is.EqualTo(new[]
             {
-                ("csharp-unity", "1", "GameDefinitions"),
-                ("csharp-unity", "1", "My.Game"),
+                ("csharp", "1", "GameDefinitions"),
+                ("csharp", "1", "My.Game"),
             }));
             Assert.That(requests.Select(request => request.Headers["apikey"]), Is.All.EqualTo("pk_test"));
         }

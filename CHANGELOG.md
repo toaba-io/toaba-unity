@@ -8,6 +8,7 @@
 - Ownable templates implement `IOwnable`, counters are `PlayerCounter` properties, and an ownable
   parameter is a `Ref<IOwnable>`.
 - **Tools → Toaba → Generate Game Data Code** writes that code into `Assets/Toaba/Generated/`.
+  The same code also compiles outside Unity.
 - `Toaba.Content`: downloads a bucket's tag to the device and keeps it up to date.
 - `Toaba.Content.SetBucketToken` for private buckets.
 - Addressables load remote bundles from Toaba; **Tools → Toaba → Set Up Addressables**.
