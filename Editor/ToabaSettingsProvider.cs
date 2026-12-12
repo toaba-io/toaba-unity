@@ -20,6 +20,12 @@ namespace Toaba.Editor
         static readonly GUIContent NamespaceLabel = new GUIContent(
             "Namespace", "The C# namespace of the code Tools → Toaba → Generate Game Data Code writes. GameDefinitions when empty.");
 
+        static readonly GUIContent FunctionsProjectLabel = new GUIContent(
+            "Functions project",
+            "The .csproj of your functions, or its folder, relative to this Unity project. Tools → Toaba → Generate Functions Code builds it.");
+        static readonly GUIContent DotnetLabel = new GUIContent(
+            "dotnet", "The dotnet Tools → Toaba → Generate Functions Code builds the functions with. When empty, the one the .NET SDK installs, or else the one on the PATH.");
+
         internal const string Page = "Project/Toaba";
 
         static SerializedObject settings;
@@ -29,7 +35,21 @@ namespace Toaba.Editor
             new SettingsProvider(Page, SettingsScope.Project)
             {
                 guiHandler = _ => Draw(),
-                keywords = new[] { "Toaba", "App ID", "Publishable key", "Content", "Addressables", "Game data", "Bookmark", "Namespace" },
+                keywords = new[] { "Toaba", "App ID", "Publishable key", "Content", "Addressables", "Game data", "Bookmark", "Namespace", "Functions" },
+            };
+
+        [SettingsProvider]
+        static SettingsProvider Preferences() =>
+            new SettingsProvider("Preferences/Toaba", SettingsScope.User)
+            {
+                guiHandler = _ =>
+                {
+                    var set = EditorPrefs.GetString(FunctionsGenerator.DotnetKey, "");
+                    var dotnet = EditorGUILayout.DelayedTextField(DotnetLabel, set).Trim();
+                    if (dotnet != set)
+                        EditorPrefs.SetString(FunctionsGenerator.DotnetKey, dotnet);
+                },
+                keywords = new[] { "Toaba", "dotnet", "Functions" },
             };
 
         [MenuItem("Tools/Toaba/Settings")]
@@ -62,6 +82,9 @@ namespace Toaba.Editor
             EditorGUILayout.LabelField("Game data", EditorStyles.boldLabel);
             EditorGUILayout.PropertyField(settings.FindProperty("gameDataBookmark"), BookmarkLabel);
             EditorGUILayout.PropertyField(settings.FindProperty("gameDataNamespace"), NamespaceLabel);
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Functions", EditorStyles.boldLabel);
+            EditorGUILayout.PropertyField(settings.FindProperty("functionsProject"), FunctionsProjectLabel);
             if (settings.ApplyModifiedProperties())
                 AssetDatabase.SaveAssetIfDirty(settings.targetObject);
         }

@@ -7,10 +7,11 @@
 - `Toaba.GameData.Channel` and `Bookmark`: where the loaded game data comes from.
 - `Toaba.GameData.UpdateAsync`: moves to the newest game data at once.
 - `Toaba.Functions.CallAsync`: calls the app's functions as the signed-in player, and starts a game data download when a function read newer data.
+- **Tools → Toaba → Generate Functions Code** builds the functions project set in Project Settings → Toaba and writes a method for each function, with copies of their types, into `Assets/Toaba/Generated/Functions/`.
 - Generated game data code: typed reads with `All`, `Get`, `TryGet`, `Find` and `TryFind`.
 - Ownable templates implement `IOwnable`, counters are `PlayerCounter` properties, and an ownable
   parameter is a `Ref<IOwnable>`.
-- **Tools → Toaba → Generate Game Data Code** writes that code into `Assets/Toaba/Generated/`.
+- **Tools → Toaba → Generate Game Data Code** writes that code into `Assets/Toaba/Generated/GameData/`.
   The same code also compiles outside Unity.
 - `Toaba.Content`: downloads a bucket's tag to the device and keeps it up to date.
 - `Toaba.Content.SetBucketToken` for private buckets.

@@ -200,6 +200,17 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task A_function_call_leaves_out_the_null_entries_of_a_dictionary()
+        {
+            await players.SignInAnonymouslyAsync();
+            backend.Functions = _ => TestServer.Response.Text(200, "{}");
+
+            await Functions.CallAsync("buy", new Dictionary<string, object> { ["item_name"] = "sword", ["quantity"] = null });
+
+            Assert.That(backend.Server.Requests.Last().Body, Is.EqualTo("{\"item_name\":\"sword\"}"));
+        }
+
+        [Test]
         public async Task A_function_called_with_another_channels_game_data_warns_once_in_development()
         {
             backend.Deploy("change_1", Part(2, 0, Hero(1, "Aria")));
