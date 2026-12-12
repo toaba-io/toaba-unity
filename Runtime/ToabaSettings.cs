@@ -24,7 +24,7 @@ namespace Toaba
         public string ContentBucket => contentBucket;
         public string ContentTag => contentTag;
 
-        /// <summary>The bookmark the game data comes from; production when empty.</summary>
+        /// <summary>The bookmark the game data comes from; the app's default when empty.</summary>
         public string GameDataBookmark => gameDataBookmark;
 
         /// <summary>The namespace of the generated game data code; GameDefinitions when empty.</summary>

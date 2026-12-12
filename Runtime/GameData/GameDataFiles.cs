@@ -11,13 +11,14 @@ namespace Toaba
     [Preserve]
     internal sealed class GameDataBookmark
     {
+        public string Id;
         public string MinClientVersion;
         public StoredFile Manifest;
 
         public static GameDataBookmark Read(ApiResponse response)
         {
             var bookmark = response.Data<GameDataBookmark>();
-            if (!(bookmark?.Manifest?.IsValid() ?? false))
+            if (bookmark?.Id == null || !(bookmark.Manifest?.IsValid() ?? false))
                 throw new ToabaException(ErrorCodes.UnexpectedResponse, "Couldn't read the game data's bookmark.");
             return bookmark;
         }
@@ -77,10 +78,11 @@ namespace Toaba
         public int Part;
     }
 
-    // A deploy on the device: its manifest.
+    // A deploy on the device: the bookmark it came from and its manifest.
     [Preserve]
     internal sealed class GameDataRecord
     {
+        public string Bookmark;
         public StoredFile ManifestFile;
 
         /// <summary>The manifest, once read.</summary>

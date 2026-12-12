@@ -6,10 +6,11 @@ using Toaba.Http;
 
 namespace Toaba.Tests
 {
-    /// <summary>Toaba's game data API for app_1's production bookmark: the deploy it serves and the files by hash.</summary>
+    /// <summary>Toaba's game data API for app_1's production bookmark, also its default: the deploy it serves and the files by hash.</summary>
     internal sealed class GameDataBackend : ObjectBackend
     {
         public const string Bookmark = "/v1/game_data/apps/app_1/bookmarks/production";
+        public const string Default = "/v1/game_data/apps/app_1/default_bookmark";
         public const string Files = "/v1/game_data/apps/app_1/files/";
         public const string DeployTime = "2026-11-15T10:42:07.120000Z";
 
@@ -30,8 +31,8 @@ namespace Toaba.Tests
         /// <summary>The hash of each part of the last deploy, by template and part.</summary>
         public Dictionary<(long, int), string> Parts { get; } = new Dictionary<(long, int), string>();
 
-        /// <summary>The last deploy's definitions hash.</summary>
-        public string Definitions { get; private set; }
+        /// <summary>The definitions hash of every deploy.</summary>
+        public string Definitions => Sha256(Json.Serialize(new { Format }));
 
         /// <summary>An instance: its number and its values by parameter ID.</summary>
         public static Dictionary<string, object> Instance(long id, params (string Id, object Value)[] values)
@@ -46,7 +47,7 @@ namespace Toaba.Tests
         public string Deploy(string change, params (long Template, int Part, Dictionary<string, object>[] Instances)[] parts)
         {
             Parts.Clear();
-            Definitions = StoreJson(new { Format, Templates = parts.Select(part => part.Template).Distinct() });
+            StoreJson(new { Format });
             var templates = parts.GroupBy(part => part.Template).OrderBy(template => template.Key).Select(template => new
             {
                 Id = template.Key,
@@ -77,14 +78,14 @@ namespace Toaba.Tests
             return manifest;
         }
 
-        public TestServer.Request[] BookmarkRequests() =>
-            Server.Requests.Where(request => request.Path == Bookmark).ToArray();
+        public TestServer.Request[] BookmarkRequests(string route = Bookmark) =>
+            Server.Requests.Where(request => request.Path == route).ToArray();
 
         string StoreJson(object file) => Store(Encoding.UTF8.GetBytes(Json.Serialize(file)));
 
         protected override TestServer.Response Respond(TestServer.Request request, string path)
         {
-            if (path == Bookmark)
+            if (path == Bookmark || path == Default)
             {
                 if (bookmark == null)
                     return NotFound();

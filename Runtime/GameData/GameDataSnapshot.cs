@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Toaba
@@ -8,13 +9,15 @@ namespace Toaba
     {
         readonly GameDataDeploy deploy;
 
+        public string Bookmark { get; }
         public string ManifestSha256 { get; }
         public string Change { get; }
         public string DefinitionsSha256 { get; }
 
         /// <param name="deploy">The deploy read, which holds the registered types' tables.</param>
-        public GameDataSnapshot(string manifestSha256, string change, string definitionsSha256, GameDataDeploy deploy)
+        public GameDataSnapshot(string bookmark, string manifestSha256, string change, string definitionsSha256, GameDataDeploy deploy)
         {
+            Bookmark = bookmark;
             ManifestSha256 = manifestSha256;
             Change = change;
             DefinitionsSha256 = definitionsSha256;

@@ -6,26 +6,30 @@ using UnityEngine;
 namespace Toaba
 {
     /// <summary>
-    /// The game data deployed to the bookmark set in Project Settings → Toaba, kept on the device,
-    /// read as the classes generated from its templates. The game reads one deploy at a time: a
-    /// newer one is downloaded in the background and used from the next launch, or from
-    /// <see cref="ApplyAsync"/>. Until <see cref="LoadAsync"/> completes, the reads throw a
-    /// <see cref="ToabaException"/> with the code <c>game_data_not_loaded</c>, and
-    /// <c>TryGet</c> and <c>TryFind</c> return false. Once loaded, the reads can be called from
-    /// any thread.
+    /// The game data deployed to the bookmark set in Project Settings → Toaba, or to the app's
+    /// default bookmark when none is set, kept on the device, read as the classes generated from
+    /// its templates. The game reads one deploy at a time: a newer one is downloaded in the
+    /// background and used from the next launch, or from <see cref="ApplyAsync"/>. Until
+    /// <see cref="LoadAsync"/> completes, the reads throw a <see cref="ToabaException"/> with the
+    /// code <c>game_data_not_loaded</c>, and <c>TryGet</c> and <c>TryFind</c> return false. Once
+    /// loaded, the reads can be called from any thread.
     /// </summary>
     public static class GameData
     {
         static GameDataService Service => ToabaClient.Shared.GameData;
 
-        /// <summary>The bookmark the game data comes from, such as production.</summary>
+        /// <summary>
+        /// The name of the bookmark the game data comes from; null before the first load when none
+        /// is set in the settings.
+        /// </summary>
         public static string Bookmark => Service.Bookmark;
 
         /// <inheritdoc cref="GameDataService.LoadAsync"/>
         /// <exception cref="ToabaException">
         /// When the device has no game data yet: <c>network_error</c>, <c>not_found</c> when the
-        /// bookmark serves nothing, <c>update_required</c> when the deploy needs a newer build of
-        /// the game, <c>hash_mismatch</c>, <c>disk_full</c> or <c>storage_error</c>.
+        /// bookmark serves nothing or the app has no default bookmark, <c>update_required</c> when
+        /// the deploy needs a newer build of the game, <c>hash_mismatch</c>, <c>disk_full</c> or
+        /// <c>storage_error</c>.
         /// </exception>
         public static Awaitable LoadAsync(CancellationToken cancellation = default) => Service.LoadAsync(cancellation);
 

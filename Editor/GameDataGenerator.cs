@@ -26,26 +26,21 @@ namespace Toaba.Editor
         static bool running;
 
         readonly ApiClient api;
-        readonly string path;
+        readonly string appId;
 
+        /// <summary>The bookmark set, or null for the app's default.</summary>
         public string Bookmark { get; }
 
         public string Namespace { get; }
 
-        /// <param name="bookmark">Production when empty.</param>
+        /// <param name="bookmark">The app's default when empty.</param>
         /// <param name="gameNamespace">GameDefinitions when empty.</param>
         public GameDataGenerator(ApiClient api, string appId, string bookmark, string gameNamespace)
         {
             this.api = api;
-            Bookmark = GameDataService.BookmarkOrDefault(bookmark);
+            this.appId = appId;
+            Bookmark = GameDataService.Named(bookmark);
             Namespace = string.IsNullOrWhiteSpace(gameNamespace) ? DefaultNamespace : gameNamespace.Trim();
-            path = $"/v1/game_code/apps/{Uri.EscapeDataString(appId)}/bookmarks/{Uri.EscapeDataString(Bookmark)}/code?"
-                + ApiClient.QueryString(new[]
-                {
-                    ("target", Target),
-                    ("format", GameDataSchema.Format.ToString(CultureInfo.InvariantCulture)),
-                    ("namespace", Namespace),
-                });
         }
 
         [MenuItem("Tools/Toaba/Generate Game Data Code", true)]
@@ -68,7 +63,9 @@ namespace Toaba.Editor
                 new ApiClient(settings.PublishableKey), settings.AppId, settings.GameDataBookmark, settings.GameDataNamespace);
             running = true;
             using var cancel = new CancellationTokenSource();
-            var progress = Progress.Start("Generate Game Data Code", $"Bookmark {generator.Bookmark}", Progress.Options.Indefinite);
+            var progress = Progress.Start(
+                "Generate Game Data Code", generator.Bookmark == null ? "The app's default bookmark" : $"Bookmark {generator.Bookmark}",
+                Progress.Options.Indefinite);
             Progress.RegisterCancelCallback(progress, () =>
             {
                 cancel.Cancel();
@@ -103,6 +100,15 @@ namespace Toaba.Editor
         /// <summary>Returns the code and whether any file changed.</summary>
         public async Awaitable<(GameDataCode Code, bool Changed)> GenerateAsync(string folder, CancellationToken cancellation = default)
         {
+            var bookmark = Bookmark
+                ?? GameDataBookmark.Read(await api.SendAsync("GET", GameDataService.BookmarkPath(appId, null), cancellation: cancellation)).Id;
+            var path = $"/v1/game_code/apps/{Uri.EscapeDataString(appId)}/bookmarks/{Uri.EscapeDataString(bookmark)}/code?"
+                + ApiClient.QueryString(new[]
+                {
+                    ("target", Target),
+                    ("format", GameDataSchema.Format.ToString(CultureInfo.InvariantCulture)),
+                    ("namespace", Namespace),
+                });
             var code = await api.SendAsync<GameDataCode>("GET", path, cancellation: cancellation);
             return (code, Write(folder, code?.Files));
         }
@@ -183,6 +189,8 @@ namespace Toaba.Editor
             var toaba = error as ToabaException;
             return toaba?.Code switch
             {
+                ErrorCodes.NotFound when Bookmark == null =>
+                    $"{GameDataService.NoDefault} Deploy the catalog to it first, or set a bookmark in {Settings}.",
                 ErrorCodes.NotFound =>
                     $"Bookmark {Bookmark} has no deploy. Deploy the catalog to it first, or set another bookmark in {Settings}.",
                 ErrorCodes.NamesClash =>

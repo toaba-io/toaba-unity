@@ -25,7 +25,7 @@ namespace Toaba.Tests
             backend = new GameDataBackend();
             waits = new List<TimeSpan>();
             warnings = new List<string>();
-            GameDataSchema_.Register_();
+            GameDataSchema_.Register_(definitionsSha256: backend.Definitions);
             Launch();
         }
 
@@ -39,10 +39,10 @@ namespace Toaba.Tests
         }
 
         // A new service over the same folder, as after the game restarts, read through Toaba.GameData.
-        void Launch(string gameVersion = "1.4.0", AppLifecycle lifecycle = null)
+        void Launch(string gameVersion = "1.4.0", AppLifecycle lifecycle = null, string bookmark = "production")
         {
             var api = backend.Api(waits);
-            gameData = new GameDataService("app_1", api, "production", backend.Folder, gameVersion, warnings.Add, _ => null, lifecycle);
+            gameData = new GameDataService("app_1", api, bookmark, backend.Folder, gameVersion, warnings.Add, _ => null, lifecycle);
             ToabaClient.Shared = new ToabaClient("app_1", api, new MemoryStore()) { GameData = gameData };
         }
 
@@ -102,6 +102,37 @@ namespace Toaba.Tests
 
             Assert.That(Keys(), Is.EqualTo(new[] { "Aria", "Bo", "Cid" }));
             Assert.That(GameData.Get<Settings>().MaxLevel, Is.EqualTo(60));
+        }
+
+        [Test]
+        public async Task An_empty_bookmark_loads_the_apps_default_and_keeps_its_name_after_a_launch_from_the_device()
+        {
+            Launch(bookmark: " ");
+            backend.Deploy("change_1", Part(2, 0, Hero(1, "Aria")));
+
+            Assert.That(GameData.Bookmark, Is.Null);
+            await gameData.LoadAsync();
+
+            Assert.That((GameData.Bookmark, Keys()), Is.EqualTo(("production", new[] { "Aria" })));
+            Assert.That((backend.BookmarkRequests(Default).Length, backend.BookmarkRequests().Length), Is.EqualTo((1, 0)));
+
+            backend.Server.Dispose();
+            Launch(bookmark: null);
+            await gameData.LoadAsync();
+
+            Assert.That((GameData.Bookmark, Keys()), Is.EqualTo(("production", new[] { "Aria" })));
+        }
+
+        [Test]
+        public async Task A_set_bookmark_is_trimmed_and_an_app_with_no_default_has_none_to_load()
+        {
+            Launch(bookmark: "");
+            var none = await Expect.Throws<ToabaException>(async () => await gameData.LoadAsync());
+
+            Assert.That((none.Code, none.Status, none.Message), Is.EqualTo((ErrorCodes.NotFound, 404, GameDataService.NoDefault)));
+
+            Launch(bookmark: " production ");
+            Assert.That(GameData.Bookmark, Is.EqualTo("production"));
         }
 
         // Overwrites a stored file with zeros of the same length.
@@ -530,9 +561,9 @@ namespace Toaba.Tests
         }
 
         [Test]
-        public async Task Code_generated_from_the_bookmark_warns_once_per_deploy_when_the_definitions_differ()
+        public async Task Code_generated_from_other_definitions_warns_once_per_deploy_whatever_its_bookmark()
         {
-            const string different = "The game data of bookmark production has definitions different from the ones its code was generated from. Generate the game data code again.";
+            const string different = "The game data has definitions different from the ones its code was generated from. Generate the game data code again.";
             GameDataSchema_.Register_("production", "0000");
             await LoadedAsync(Part(2, 0, Hero(1, "Aria")));
 
@@ -543,18 +574,19 @@ namespace Toaba.Tests
             await gameData.ApplyAsync();
             Assert.That(warnings, Is.EqualTo(new[] { different, different }));
 
-            // The same definitions, or code from another bookmark, don't warn.
+            // The same definitions don't warn, and code from another bookmark does.
             backend.Deploy("change_3", Part(2, 0, Hero(1, "Aria III")));
             GameDataSchema_.Register_("production", backend.Definitions);
             await gameData.CheckAsync();
             await gameData.ApplyAsync();
+            Assert.That(warnings, Has.Count.EqualTo(2));
             GameDataSchema_.Register_("staging", "0000");
             backend.Deploy("change_4", Part(2, 0, Hero(1, "Aria IV")));
             await gameData.CheckAsync();
             await gameData.ApplyAsync();
 
             Assert.That(Keys(), Is.EqualTo(new[] { "Aria IV" }));
-            Assert.That(warnings, Has.Count.EqualTo(2));
+            Assert.That(warnings, Is.EqualTo(new[] { different, different, different }));
         }
     }
 }

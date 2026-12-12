@@ -12,15 +12,21 @@ namespace Toaba
     // the background and kept as pending until the next launch or ApplyAsync.
     internal sealed class GameDataService
     {
-        public const string DefaultBookmark = "production";
+        internal const string NoDefault = "The app has no default bookmark, or it serves no game data yet.";
 
-        /// <summary>The bookmark trimmed, or production when empty.</summary>
-        internal static string BookmarkOrDefault(string bookmark) =>
-            string.IsNullOrWhiteSpace(bookmark) ? DefaultBookmark : bookmark.Trim();
+        /// <summary>A bookmark's name trimmed, or null for the app's default when empty.</summary>
+        internal static string Named(string bookmark) => string.IsNullOrWhiteSpace(bookmark) ? null : bookmark.Trim();
+
+        /// <summary>The game data route of a bookmark, or of the app's default when empty.</summary>
+        internal static string BookmarkPath(string appId, string bookmark) =>
+            Named(bookmark) is { } name
+                ? $"/v1/game_data/apps/{Uri.EscapeDataString(appId)}/bookmarks/{Uri.EscapeDataString(name)}"
+                : $"/v1/game_data/apps/{Uri.EscapeDataString(appId)}/default_bookmark";
 
         readonly ApiClient api;
         readonly HashStore store;
         readonly FileFetch fetch;
+        readonly string named;
         readonly string bookmarkPath;
         readonly string key;
         readonly string gameVersion;
@@ -31,7 +37,7 @@ namespace Toaba
         GameDataRecord pending; // a complete download
         volatile GameDataSnapshot snapshot;
 
-        public string Bookmark { get; }
+        public string Bookmark => snapshot?.Bookmark ?? named;
 
         public bool IsLoaded => snapshot != null;
 
@@ -57,10 +63,9 @@ namespace Toaba
             Func<string, long?> freeSpace = null,
             AppLifecycle lifecycle = null)
         {
-            Bookmark = BookmarkOrDefault(bookmark);
-            var app = Uri.EscapeDataString(appId);
-            bookmarkPath = $"/v1/game_data/apps/{app}/bookmarks/{Uri.EscapeDataString(Bookmark)}";
-            var filesPath = $"/v1/game_data/apps/{app}/files/";
+            named = Named(bookmark);
+            bookmarkPath = BookmarkPath(appId, bookmark);
+            var filesPath = $"/v1/game_data/apps/{Uri.EscapeDataString(appId)}/files/";
             key = Crypto.Hex(Crypto.Sha256(bookmarkPath));
             this.api = api;
             store = new HashStore(
@@ -201,10 +206,9 @@ namespace Toaba
                 });
                 throw;
             }
-            if (development && schema != null && schema.Bookmark == Bookmark
+            if (development && schema != null
                 && !string.Equals(schema.DefinitionsSha256, read.DefinitionsSha256, StringComparison.OrdinalIgnoreCase))
-                log($"The game data of bookmark {Bookmark} has definitions different from the ones its code was generated from. " +
-                    "Generate the game data code again.");
+                log("The game data has definitions different from the ones its code was generated from. Generate the game data code again.");
             return read;
         }
 
@@ -219,7 +223,7 @@ namespace Toaba
         {
             var downloaded = await fetch.InRoundsAsync<bool>(async _ =>
             {
-                var bookmark = GameDataBookmark.Read(await api.SendAsync("GET", bookmarkPath));
+                var bookmark = GameDataBookmark.Read(await AskBookmarkAsync());
                 var sha256 = bookmark.Manifest.Sha256;
                 if (sha256 == snapshot?.ManifestSha256)
                 {
@@ -246,6 +250,18 @@ namespace Toaba
             return downloaded;
         }
 
+        async Task<ApiResponse> AskBookmarkAsync()
+        {
+            try
+            {
+                return await api.SendAsync("GET", bookmarkPath);
+            }
+            catch (ToabaException error) when (named == null && error.Code == ErrorCodes.NotFound)
+            {
+                throw new ToabaException(error.Code, NoDefault, error.Status, requestId: error.RequestId);
+            }
+        }
+
         // Downloads a deploy and keeps it, or returns why the bookmark looks moved.
         async Task<(GameDataRecord, ToabaException)> DownloadAsync(GameDataBookmark bookmark)
         {
@@ -264,7 +280,7 @@ namespace Toaba
             moved = await fetch.FetchAsync(missing.Files, missing.PartBytes, null, CancellationToken.None);
             if (moved != null)
                 return (null, moved);
-            var record = new GameDataRecord { ManifestFile = manifestFile, Manifest = manifest };
+            var record = new GameDataRecord { Bookmark = bookmark.Id, ManifestFile = manifestFile, Manifest = manifest };
             await store.InTurn(async () =>
             {
                 if (IsLoaded)

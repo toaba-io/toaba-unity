@@ -30,7 +30,7 @@ namespace Toaba.Tests
                 Directory.Delete(parent, true);
         }
 
-        GameDataGenerator Generator(string bookmark = null, string gameNamespace = null) =>
+        GameDataGenerator Generator(string bookmark = "production", string gameNamespace = null) =>
             new GameDataGenerator(new ApiClient("pk_test", server.Url, Instant.Wait(new List<TimeSpan>())), "app_1", bookmark, gameNamespace);
 
         void AnswerFiles(params (string Path, string Content)[] files) => server.Answer(
@@ -66,19 +66,21 @@ namespace Toaba.Tests
         [Test]
         public async Task A_generation_asks_for_the_bookmarks_code_of_the_SDKs_format_with_the_key()
         {
+            server.Answer(200, Json.Serialize(new { Data = new { Id = "live", Manifest = new { Sha256 = new string('a', 64), SizeBytes = 1 } } }));
             AnswerFiles(("GameData.g.cs", "// one"));
             AnswerFiles(("GameData.g.cs", "// two"));
 
-            await Generator().GenerateAsync(folder);
+            await Generator(" ").GenerateAsync(folder);
             await Generator(" staging ", "My.Game").GenerateAsync(folder);
 
             var requests = server.Requests;
             Assert.That(requests.Select(request => (request.Method, request.Path)), Is.EqualTo(new[]
             {
-                ("GET", "/v1/game_code/apps/app_1/bookmarks/production/code"),
+                ("GET", "/v1/game_data/apps/app_1/default_bookmark"),
+                ("GET", "/v1/game_code/apps/app_1/bookmarks/live/code"),
                 ("GET", "/v1/game_code/apps/app_1/bookmarks/staging/code"),
             }));
-            var queries = requests.Select(request => ApiClient.ParseQuery(request.Target)).ToArray();
+            var queries = requests.Skip(1).Select(request => ApiClient.ParseQuery(request.Target)).ToArray();
             Assert.That(queries.Select(query => (query["target"], query["format"], query["namespace"])), Is.EqualTo(new[]
             {
                 ("csharp", "1", "GameDefinitions"),
@@ -190,6 +192,10 @@ namespace Toaba.Tests
                 var error = await Expect.Throws<ToabaException>(async () => await generator.GenerateAsync(folder));
                 Assert.That(generator.Explain(error), Does.Contain(expected), body);
             }
+            server.Answer(404, "{\"error\":\"not_found\"}");
+            var fromDefault = Generator(null);
+            var noDefault = await Expect.Throws<ToabaException>(async () => await fromDefault.GenerateAsync(folder));
+            Assert.That(fromDefault.Explain(noDefault), Does.Contain(GameDataService.NoDefault));
 
             server.Dispose();
             var offline = await Expect.Throws<ToabaException>(async () => await generator.GenerateAsync(folder));
