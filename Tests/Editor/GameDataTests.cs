@@ -140,6 +140,81 @@ namespace Toaba.Tests
             Assert.That((GameData.Channel, GameData.Bookmark), Is.EqualTo(("main", "production")));
         }
 
+        sealed class Weapon
+        {
+            public string Title;
+        }
+
+        [Test]
+        public async Task A_function_call_sends_its_arguments_and_the_loaded_game_data_and_retries_what_reached_no_function()
+        {
+            var loaded = backend.Deploy("change_1", Part(2, 0, Hero(1, "Aria")));
+            await players.SignInAnonymouslyAsync();
+            await gameData.LoadAsync();
+            var answers = new Queue<TestServer.Response>(new[]
+            {
+                TestServer.Response.Text(503, "{\"error\":\"function_unavailable\"}"),
+                TestServer.Response.Text(503, "{\"error\":\"function_unavailable\"}"),
+                TestServer.Response.Text(200, "{\"title\":\"Sword\"}", ("X-Toaba-Game-Data", loaded)),
+            });
+            backend.Functions = _ => answers.Dequeue();
+
+            var weapon = await Functions.CallAsync<Weapon>("weapons/sword", new { Count = 2 });
+
+            var calls = backend.Server.Requests.Where(request => request.Path == "/v1/functions/weapons/sword").ToArray();
+            Assert.That(weapon.Title, Is.EqualTo("Sword"));
+            Assert.That(calls.Select(call => (call.Method, call.Body, call.Headers["X-Toaba-Game-Data"])),
+                Is.All.EqualTo(("POST", "{\"count\":2}", loaded)));
+            Assert.That(waits, Is.EqualTo(new[] { TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2) }));
+        }
+
+        [Test]
+        public async Task A_function_call_that_may_have_run_isnt_sent_again()
+        {
+            await players.SignInAnonymouslyAsync();
+            backend.Functions = _ => TestServer.Response.Text(502, "{\"error\":\"function_interrupted\"}");
+
+            var error = await Expect.Throws<ToabaException>(async () => await Functions.CallAsync("shop/buy"));
+
+            Assert.That(error.Code, Is.EqualTo(ErrorCodes.FunctionInterrupted));
+            Assert.That(backend.Server.Requests.Count(request => request.Path == "/v1/functions/shop/buy"), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_function_that_read_other_game_data_starts_its_download_and_UpdateAsync_moves_to_it()
+        {
+            backend.Deploy("change_1", Part(2, 0, Hero(1, "Aria")));
+            await players.SignInAnonymouslyAsync();
+            await gameData.LoadAsync();
+            var newer = backend.Deploy("change_2", Part(2, 0, Hero(1, "Aria II")));
+            backend.Functions = _ => TestServer.Response.Text(
+                409, "{\"error\":\"game_data_changed\"}", ("X-Toaba-Game-Data", newer));
+            var update = NextUpdate();
+
+            var error = await Expect.Throws<ToabaException>(async () => await Functions.CallAsync("shop/buy"));
+
+            Assert.That(error.Code, Is.EqualTo(ErrorCodes.GameDataChanged));
+            Assert.That(await Done(update), Is.True);
+            Assert.That(await GameData.UpdateAsync(), Is.True);
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria II" }));
+        }
+
+        [Test]
+        public async Task A_function_called_with_another_channels_game_data_warns_once_in_development()
+        {
+            backend.Deploy("change_1", Part(2, 0, Hero(1, "Aria")));
+            await gameData.LoadAsync();
+            backend.PlayerChannel = "staging";
+            await players.SignInAnonymouslyAsync();
+            backend.Functions = _ => TestServer.Response.Text(200, "{}");
+            var functions = new FunctionsService(backend.Api(waits), players, () => gameData, warnings.Add);
+
+            await functions.CallAsync("hello");
+            await functions.CallAsync("hello");
+
+            Assert.That(warnings, Is.EqualTo(new[] { "Game data is from channel main, but this player is in staging. Apply the update." }));
+        }
+
         [Test]
         public async Task A_signed_in_player_loads_the_channel_their_token_names()
         {

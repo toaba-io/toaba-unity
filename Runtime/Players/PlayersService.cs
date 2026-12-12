@@ -286,18 +286,19 @@ namespace Toaba
         }
 
         // Sends with the player's access token, refreshed first when needed and once more after a 401.
-        async Awaitable<ApiResponse> SendAuthorizedAsync(string method, string path, object body, CancellationToken cancellation)
+        internal async Awaitable<ApiResponse> SendAuthorizedAsync(
+            string method, string path, object body, CancellationToken cancellation, RequestOptions extra = null)
         {
             var used = await FreshSessionAsync();
             try
             {
-                return await api.SendAsync(method, path, body, used.AccessToken, cancellation);
+                return await api.SendAsync(method, path, body, used.AccessToken, cancellation, extra: extra);
             }
             catch (ToabaException error) when (error.Code == ErrorCodes.InvalidAccessToken)
             {
                 // Another call may have refreshed meanwhile; refreshing from the old token would end the session.
                 var next = session != null && session != used ? session : await Refresh(used);
-                return await api.SendAsync(method, path, body, next.AccessToken, cancellation);
+                return await api.SendAsync(method, path, body, next.AccessToken, cancellation, extra: extra);
             }
         }
 

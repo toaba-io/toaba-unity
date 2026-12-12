@@ -49,6 +49,9 @@ namespace Toaba
         /// <inheritdoc cref="GameDataService.ApplyAsync"/>
         public static Awaitable<bool> ApplyAsync(CancellationToken cancellation = default) => Service.ApplyAsync(cancellation);
 
+        /// <inheritdoc cref="GameDataService.UpdateAsync"/>
+        public static Awaitable<bool> UpdateAsync(CancellationToken cancellation = default) => Service.UpdateAsync(cancellation);
+
         /// <summary>The ID of the deploy in use.</summary>
         public static string ChangeId => Service.Snapshot.Change;
 

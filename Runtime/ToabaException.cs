@@ -105,6 +105,33 @@ namespace Toaba
         /// <summary>The game data was read before <see cref="GameData.LoadAsync"/> completed.</summary>
         public const string GameDataNotLoaded = "game_data_not_loaded";
 
+        /// <summary>
+        /// The function needs the game data it read, and the game loaded other game data. Call
+        /// <see cref="GameData.UpdateAsync"/>, show the player what changed, and call again.
+        /// </summary>
+        public const string GameDataChanged = "game_data_changed";
+
+        /// <summary>The function threw an exception. Its log has it.</summary>
+        public const string FunctionFailed = "function_failed";
+
+        /// <summary>No function serves the name called.</summary>
+        public const string FunctionNotFound = "function_not_found";
+
+        /// <summary>The function ran longer than it may and was stopped. It may have done part of its work.</summary>
+        public const string FunctionTimedOut = "function_timed_out";
+
+        /// <summary>The function stopped while running the call. It may have done part of its work.</summary>
+        public const string FunctionInterrupted = "function_interrupted";
+
+        /// <summary>
+        /// The function couldn't load the game data it read. It may have done part of its work
+        /// before; call again when that is safe.
+        /// </summary>
+        public const string GameDataUnavailable = "game_data_unavailable";
+
+        // Retried by Toaba.Functions: the call reached no function.
+        internal const string FunctionUnavailable = "function_unavailable";
+
         // Explained by Tools → Toaba → Generate Game Data Code.
         internal const string Forbidden = "forbidden";
         internal const string NamesClash = "names_clash";

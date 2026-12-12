@@ -109,6 +109,24 @@ namespace Toaba
         }
 
         /// <summary>
+        /// Checks for another deploy, downloads it or waits for the download under way, and moves
+        /// to it. Returns whether it moved. Call it when a function answers game_data_changed.
+        /// </summary>
+        public async Awaitable<bool> UpdateAsync(CancellationToken cancellation = default)
+        {
+            _ = Snapshot;
+            await CheckAsync(cancellation);
+            return await ApplyAsync(cancellation);
+        }
+
+        /// <summary>A function read the deploy with this hash: another one than the game has starts a check.</summary>
+        internal void Answered(string sha256)
+        {
+            if (IsLoaded && sha256 != null && sha256 != snapshot.ManifestSha256 && sha256 != pending?.ManifestFile.Sha256)
+                CheckInBackground();
+        }
+
+        /// <summary>
         /// Asks for the player's channel and downloads a deploy other than the one in use: as
         /// pending, or as the one in use when none is loaded.
         /// </summary>

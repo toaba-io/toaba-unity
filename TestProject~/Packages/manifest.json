@@ -1,8 +1,10 @@
 {
   "dependencies": {
-    "io.toaba.sdk": "file:../..",
+    "com.unity.addressables": "2.8.1",
+    "com.unity.sdk.linux-x86_64": "1.1.1",
     "com.unity.test-framework": "1.6.0",
-    "com.unity.addressables": "2.8.1"
+    "com.unity.toolchain.linux-x86_64-linux": "1.1.1",
+    "io.toaba.sdk": "file:../.."
   },
   "testables": [
     "io.toaba.sdk"

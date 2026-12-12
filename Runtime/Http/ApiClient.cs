@@ -90,7 +90,8 @@ namespace Toaba.Http
             object body = null,
             string accessToken = null,
             CancellationToken cancellation = default,
-            string ifNoneMatch = null)
+            string ifNoneMatch = null,
+            RequestOptions extra = null)
         {
             var json = body == null ? null : Encoding.UTF8.GetBytes(Json.Serialize(body));
             for (var waits = 0; ; waits++)
@@ -99,6 +100,11 @@ namespace Toaba.Http
                 using var web = Request(method, path, json, accessToken);
                 if (ifNoneMatch != null)
                     web.SetRequestHeader("If-None-Match", ifNoneMatch);
+                if (extra?.TimeoutSeconds is { } timeout)
+                    web.timeout = timeout;
+                if (extra?.Headers != null)
+                    foreach (var header in extra.Headers)
+                        web.SetRequestHeader(header.Key, header.Value);
                 var sent = realtime();
                 using (cancellation.Register(web.Abort))
                     await web.SendWebRequest();
@@ -108,6 +114,7 @@ namespace Toaba.Http
                     || web.result == UnityWebRequest.Result.DataProcessingError)
                     throw new ToabaException(ErrorCodes.NetworkError, $"Couldn't reach Toaba: {web.error}");
                 var status = (int)web.responseCode;
+                extra?.Answered?.Invoke(web.GetResponseHeader);
                 if (status >= 200 && status < 300 || status == 304 && ifNoneMatch != null)
                     return new ApiResponse(
                         status, web.downloadHandler.text, sent, realtime(), web.GetResponseHeader("ETag"));
@@ -305,6 +312,14 @@ namespace Toaba.Http
         }
     }
 
+    /// <summary>What one kind of request adds to the usual: headers, a timeout, and a look at each answer's headers.</summary>
+    internal sealed class RequestOptions
+    {
+        public IReadOnlyDictionary<string, string> Headers;
+        public int? TimeoutSeconds;
+        public Action<Func<string, string>> Answered;
+    }
+
     internal sealed class ApiResponse
     {
         readonly string body;
@@ -327,19 +342,23 @@ namespace Toaba.Http
             ETag = etag;
         }
 
-        public T Data<T>()
+        public T Data<T>() => Body<Envelope<T>>() is { } envelope ? envelope.Data : throw Unreadable();
+
+        /// <summary>The body as <typeparamref name="T"/>, for answers without a data envelope.</summary>
+        public T Body<T>()
         {
             try
             {
-                var envelope = Json.Deserialize<Envelope<T>>(body);
-                if (envelope != null)
-                    return envelope.Data;
+                return Json.Deserialize<T>(body);
             }
             catch (JsonException)
             {
+                throw Unreadable();
             }
-            throw new ToabaException(ErrorCodes.UnexpectedResponse, $"Couldn't read Toaba's answer ({Status})", Status);
         }
+
+        ToabaException Unreadable() =>
+            new ToabaException(ErrorCodes.UnexpectedResponse, $"Couldn't read Toaba's answer ({Status})", Status);
 
         [Preserve]
         sealed class Envelope<T>

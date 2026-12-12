@@ -39,6 +39,10 @@ namespace Toaba.Tests
         /// <summary>Hashes the files route no longer finds.</summary>
         public HashSet<string> Gone { get; } = new HashSet<string>();
 
+        /// <summary>Answers calls to functions.</summary>
+        public Func<TestServer.Request, TestServer.Response> Functions =
+            _ => TestServer.Response.Text(404, "{\"error\":\"function_not_found\"}");
+
         /// <summary>Runs once, after the next bookmark is answered.</summary>
         public Action AfterBookmark;
 
@@ -116,6 +120,8 @@ namespace Toaba.Tests
                         AccessTokenTtlSeconds = TokenSeconds,
                     },
                 }));
+            if (path.StartsWith("/v1/functions/"))
+                return Functions(request);
             if (path.StartsWith(Channels))
             {
                 var channel = path.Substring(Channels.Length);
