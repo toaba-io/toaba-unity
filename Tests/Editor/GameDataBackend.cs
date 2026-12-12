@@ -6,15 +6,29 @@ using Toaba.Http;
 
 namespace Toaba.Tests
 {
-    /// <summary>Toaba's game data API for app_1's production bookmark, also its default: the deploy it serves and the files by hash.</summary>
+    /// <summary>
+    /// Toaba's game data API for app_1: the bookmark each channel serves and the files by hash. It
+    /// also signs players in, with the channel set.
+    /// </summary>
     internal sealed class GameDataBackend : ObjectBackend
     {
-        public const string Bookmark = "/v1/game_data/apps/app_1/bookmarks/production";
-        public const string Default = "/v1/game_data/apps/app_1/default_bookmark";
+        public const string Channels = "/v1/game_data/apps/app_1/channels/";
         public const string Files = "/v1/game_data/apps/app_1/files/";
         public const string DeployTime = "2026-11-15T10:42:07.120000Z";
 
-        string bookmark;
+        readonly Dictionary<string, object> bookmarks = new Dictionary<string, object>();
+
+        /// <summary>The channel the next deploy is served to, and its bookmark.</summary>
+        public (string Channel, string Bookmark) Target = ("main", "production");
+
+        /// <summary>The channel in the access tokens of the next sign-ins and refreshes, or null for none.</summary>
+        public string PlayerChannel;
+
+        /// <summary>How long those access tokens last.</summary>
+        public int TokenSeconds = 3600;
+
+        /// <summary>Whether refreshes answer 503.</summary>
+        public bool RefreshFails;
 
         /// <summary>The oldest build the next deploy takes, or null for none.</summary>
         public string MinClientVersion;
@@ -43,7 +57,7 @@ namespace Toaba.Tests
             return instance;
         }
 
-        /// <summary>Points the bookmark at a new deploy of the parts given, and returns its manifest's hash.</summary>
+        /// <summary>Points the target's bookmark at a new deploy of the parts given, and returns its manifest's hash.</summary>
         public string Deploy(string change, params (long Template, int Part, Dictionary<string, object>[] Instances)[] parts)
         {
             Parts.Clear();
@@ -65,31 +79,49 @@ namespace Toaba.Tests
                 Templates = templates,
                 Definitions = new { Sha256 = Definitions, SizeBytes = Object(Definitions).Length },
             });
-            bookmark = Json.Serialize(new
+            bookmarks[Target.Channel] = new
             {
-                Data = new
-                {
-                    Id = "production",
-                    Change = new { Id = change, DeployTime },
-                    MinClientVersion,
-                    Manifest = new { Sha256 = manifest, SizeBytes = Object(manifest).Length },
-                },
-            });
+                Id = Target.Bookmark,
+                Change = new { Id = change, DeployTime },
+                MinClientVersion,
+                Manifest = new { Sha256 = manifest, SizeBytes = Object(manifest).Length },
+            };
             return manifest;
         }
 
-        public TestServer.Request[] BookmarkRequests(string route = Bookmark) =>
-            Server.Requests.Where(request => request.Path == route).ToArray();
+        public TestServer.Request[] ChannelRequests(string channel = "main") =>
+            Server.Requests.Where(request => request.Path == Channels + channel).ToArray();
+
+        static string AccessToken(string channel)
+        {
+            string Part(object value) => Crypto.Base64Url(Encoding.UTF8.GetBytes(Json.Serialize(value)));
+            var attributes = channel == null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["channel"] = channel };
+            return $"{Part(new { Alg = "EdDSA" })}.{Part(new { Sub = "pl_1", Attributes = attributes })}.c2ln";
+        }
 
         string StoreJson(object file) => Store(Encoding.UTF8.GetBytes(Json.Serialize(file)));
 
         protected override TestServer.Response Respond(TestServer.Request request, string path)
         {
-            if (path == Bookmark || path == Default)
+            if (path == "/v1/auth/sessions/refresh" && RefreshFails)
+                return TestServer.Response.Text(503, "{\"error\":\"service_unavailable\"}");
+            if (path == "/v1/auth/sessions" || path == "/v1/auth/sessions/refresh")
+                return TestServer.Response.Text(201, Json.Serialize(new
+                {
+                    Data = new
+                    {
+                        PlayerId = "pl_1",
+                        AccessToken = AccessToken(PlayerChannel),
+                        RefreshToken = "rt_" + Guid.NewGuid().ToString("N"),
+                        AccessTokenTtlSeconds = TokenSeconds,
+                    },
+                }));
+            if (path.StartsWith(Channels))
             {
-                if (bookmark == null)
+                var channel = path.Substring(Channels.Length);
+                if (!bookmarks.TryGetValue(channel, out var bookmark))
                     return NotFound();
-                var answer = TestServer.Response.Text(200, bookmark);
+                var answer = TestServer.Response.Text(200, Json.Serialize(new { Data = new { Id = channel, Bookmark = bookmark } }));
                 AfterBookmark?.Invoke();
                 AfterBookmark = null;
                 return answer;

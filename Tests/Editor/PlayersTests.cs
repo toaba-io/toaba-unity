@@ -84,6 +84,21 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public void A_tokens_channel_is_main_unless_its_attributes_name_one()
+        {
+            static string Token(string payload) => "e30." + Crypto.Base64Url(Encoding.UTF8.GetBytes(payload)) + ".c2ln";
+            var mains = new[]
+            {
+                null, "", "at_1", "a.b", "a.b.c.d", "e30.!!!.c2ln", "e30.a.c2ln", Token("not json"), Token("[]"), Token("{}"),
+                Token("{\"attributes\":\"staging\"}"), Token("{\"attributes\":{}}"), Token("{\"attributes\":{\"channel\":\"\"}}"),
+                Token("{\"attributes\":{\"channel\":5}}"), Token("{\"attributes\":{\"channel\":null}}"),
+            };
+
+            Assert.That(mains.Select(PlayersService.ChannelOf), Is.All.EqualTo("main"));
+            Assert.That(PlayersService.ChannelOf(Token("{\"attributes\":{\"channel\":\"staging\"}}")), Is.EqualTo("staging"));
+        }
+
+        [Test]
         public void A_nonce_is_hashed_as_lowercase_SHA256_hex()
         {
             Assert.That(new Nonce("abc").Hashed,

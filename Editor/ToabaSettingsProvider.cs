@@ -15,7 +15,8 @@ namespace Toaba.Editor
         static readonly GUIContent TagLabel = new GUIContent("Tag", "Such as live-1.4, one for each client version. The latest tag moves with every release.");
 
         static readonly GUIContent BookmarkLabel = new GUIContent(
-            "Bookmark", "The bookmark this build loads game data from. The app's default when empty.");
+            "Generate code from bookmark",
+            "The bookmark Tools → Toaba → Generate Game Data Code reads. The bookmark main serves when empty.");
         static readonly GUIContent NamespaceLabel = new GUIContent(
             "Namespace", "The C# namespace of the code Tools → Toaba → Generate Game Data Code writes. GameDefinitions when empty.");
 

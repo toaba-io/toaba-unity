@@ -66,7 +66,10 @@ namespace Toaba.Tests
         [Test]
         public async Task A_generation_asks_for_the_bookmarks_code_of_the_SDKs_format_with_the_key()
         {
-            server.Answer(200, Json.Serialize(new { Data = new { Id = "live", Manifest = new { Sha256 = new string('a', 64), SizeBytes = 1 } } }));
+            server.Answer(200, Json.Serialize(new
+            {
+                Data = new { Id = "main", Bookmark = new { Id = "live", Manifest = new { Sha256 = new string('a', 64), SizeBytes = 1 } } },
+            }));
             AnswerFiles(("GameData.g.cs", "// one"));
             AnswerFiles(("GameData.g.cs", "// two"));
 
@@ -76,7 +79,7 @@ namespace Toaba.Tests
             var requests = server.Requests;
             Assert.That(requests.Select(request => (request.Method, request.Path)), Is.EqualTo(new[]
             {
-                ("GET", "/v1/game_data/apps/app_1/default_bookmark"),
+                ("GET", "/v1/game_data/apps/app_1/channels/main"),
                 ("GET", "/v1/game_code/apps/app_1/bookmarks/live/code"),
                 ("GET", "/v1/game_code/apps/app_1/bookmarks/staging/code"),
             }));
@@ -193,9 +196,9 @@ namespace Toaba.Tests
                 Assert.That(generator.Explain(error), Does.Contain(expected), body);
             }
             server.Answer(404, "{\"error\":\"not_found\"}");
-            var fromDefault = Generator(null);
-            var noDefault = await Expect.Throws<ToabaException>(async () => await fromDefault.GenerateAsync(folder));
-            Assert.That(fromDefault.Explain(noDefault), Does.Contain(GameDataService.NoDefault));
+            var fromMain = Generator(null);
+            var none = await Expect.Throws<ToabaException>(async () => await fromMain.GenerateAsync(folder));
+            Assert.That(fromMain.Explain(none), Does.Contain("The app serves no game data yet."));
 
             server.Dispose();
             var offline = await Expect.Throws<ToabaException>(async () => await generator.GenerateAsync(folder));

@@ -16,5 +16,8 @@ namespace Toaba
 
         /// <summary>The refresh in flight from this session, shared by its callers. Not saved.</summary>
         internal Task<Session> Refreshing;
+
+        /// <summary>The channel the access token names. Not saved.</summary>
+        internal string Channel;
     }
 }

@@ -33,10 +33,10 @@ namespace Toaba
             internal set => content = value;
         }
 
-        /// <summary>Created on first use, for the bookmark set in Project Settings → Toaba.</summary>
+        /// <summary>Created on first use, for the player's channel.</summary>
         internal GameDataService GameData
         {
-            get => gameData ??= new GameDataService(AppId, api, ToabaSettings.Load()?.GameDataBookmark, lifecycle: Lifecycle);
+            get => gameData ??= new GameDataService(AppId, api, Players, lifecycle: Lifecycle);
             set => gameData = value;
         }
 

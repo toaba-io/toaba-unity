@@ -28,18 +28,18 @@ namespace Toaba.Editor
         readonly ApiClient api;
         readonly string appId;
 
-        /// <summary>The bookmark set, or null for the app's default.</summary>
+        /// <summary>The bookmark set, or null for the one main serves.</summary>
         public string Bookmark { get; }
 
         public string Namespace { get; }
 
-        /// <param name="bookmark">The app's default when empty.</param>
+        /// <param name="bookmark">The one main serves when empty.</param>
         /// <param name="gameNamespace">GameDefinitions when empty.</param>
         public GameDataGenerator(ApiClient api, string appId, string bookmark, string gameNamespace)
         {
             this.api = api;
             this.appId = appId;
-            Bookmark = GameDataService.Named(bookmark);
+            Bookmark = string.IsNullOrWhiteSpace(bookmark) ? null : bookmark.Trim();
             Namespace = string.IsNullOrWhiteSpace(gameNamespace) ? DefaultNamespace : gameNamespace.Trim();
         }
 
@@ -64,7 +64,7 @@ namespace Toaba.Editor
             running = true;
             using var cancel = new CancellationTokenSource();
             var progress = Progress.Start(
-                "Generate Game Data Code", generator.Bookmark == null ? "The app's default bookmark" : $"Bookmark {generator.Bookmark}",
+                "Generate Game Data Code", generator.Bookmark == null ? "The bookmark main serves" : $"Bookmark {generator.Bookmark}",
                 Progress.Options.Indefinite);
             Progress.RegisterCancelCallback(progress, () =>
             {
@@ -101,7 +101,8 @@ namespace Toaba.Editor
         public async Awaitable<(GameDataCode Code, bool Changed)> GenerateAsync(string folder, CancellationToken cancellation = default)
         {
             var bookmark = Bookmark
-                ?? GameDataBookmark.Read(await api.SendAsync("GET", GameDataService.BookmarkPath(appId, null), cancellation: cancellation)).Id;
+                ?? GameDataChannel.Read(await api.SendAsync(
+                    "GET", GameDataService.ChannelPath(appId, PlayersService.MainChannel), cancellation: cancellation)).Bookmark.Id;
             var path = $"/v1/game_code/apps/{Uri.EscapeDataString(appId)}/bookmarks/{Uri.EscapeDataString(bookmark)}/code?"
                 + ApiClient.QueryString(new[]
                 {
@@ -190,7 +191,7 @@ namespace Toaba.Editor
             return toaba?.Code switch
             {
                 ErrorCodes.NotFound when Bookmark == null =>
-                    $"{GameDataService.NoDefault} Deploy the catalog to it first, or set a bookmark in {Settings}.",
+                    $"{GameDataService.NoGameData(PlayersService.MainChannel)} Deploy the catalog first, or set a bookmark in {Settings}.",
                 ErrorCodes.NotFound =>
                     $"Bookmark {Bookmark} has no deploy. Deploy the catalog to it first, or set another bookmark in {Settings}.",
                 ErrorCodes.NamesClash =>

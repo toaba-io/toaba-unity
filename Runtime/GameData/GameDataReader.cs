@@ -48,7 +48,7 @@ namespace Toaba
                         await Threads.Pause();
                 }
             }
-            return deploy.Snapshot(record.Bookmark, record.ManifestFile.Sha256, manifest.Change, manifest.Definitions.Sha256);
+            return deploy.Snapshot(record);
         }
 
         /// <summary>Adds the instances of a part file to <paramref name="rows"/>.</summary>

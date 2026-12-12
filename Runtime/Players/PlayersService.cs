@@ -1,9 +1,11 @@
 using System;
 using System.Runtime.ExceptionServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Toaba.Http;
 using UnityEngine;
 
@@ -28,6 +30,7 @@ namespace Toaba
     /// <summary>The player of one Toaba app. Most games use <see cref="Players"/>.</summary>
     public sealed partial class PlayersService
     {
+        internal const string MainChannel = "main";
         const int RefreshMarginSeconds = 300;
         static readonly Regex ProfileName = new Regex("^[a-z0-9_-]{1,30}$");
 
@@ -44,10 +47,16 @@ namespace Toaba
 
         public event Action<SignOutReason> SignedOut;
 
+        /// <summary>Raised when the session is replaced or ended, which can change <see cref="Channel"/>.</summary>
+        internal event Action SessionChanged;
+
         /// <summary>True from startup when a session was saved on an earlier launch.</summary>
         public bool IsSignedIn => session != null;
 
         public string PlayerId => session?.PlayerId;
+
+        /// <summary>The channel in the access token's attributes; main when signed out or the token names none.</summary>
+        internal string Channel => session?.Channel ?? MainChannel;
 
         /// <summary>Which saved player on this device is in use. See <see cref="SwitchProfile"/>.</summary>
         public string Profile { get; private set; } = "default";
@@ -96,6 +105,7 @@ namespace Toaba
                 throw new InvalidOperationException("Wait for the sign-in or refresh to finish.");
             Profile = profile;
             Restore();
+            Events.Raise(SessionChanged);
         }
 
         /// <summary>
@@ -291,7 +301,7 @@ namespace Toaba
             }
         }
 
-        async Awaitable<Session> FreshSessionAsync()
+        internal async Awaitable<Session> FreshSessionAsync()
         {
             await ready;
             var current = session ?? throw new InvalidOperationException("No player is signed in.");
@@ -338,8 +348,10 @@ namespace Toaba
         void Adopt(Session next)
         {
             next.ExpiresAt = Now + next.AccessTokenTtlSeconds;
+            next.Channel = ChannelOf(next.AccessToken);
             session = next;
             Save(Profile, next);
+            Events.Raise(SessionChanged);
         }
 
         void End(SignOutReason reason)
@@ -347,7 +359,27 @@ namespace Toaba
             session = null;
             Forget(Profile);
             ForgetPending();
+            Events.Raise(SessionChanged);
             Events.Raise(SignedOut, reason);
+        }
+
+        internal static string ChannelOf(string accessToken)
+        {
+            var parts = accessToken?.Split('.');
+            if (parts?.Length != 3)
+                return MainChannel;
+            var payload = parts[1].Replace('-', '+').Replace('_', '/');
+            try
+            {
+                var claims = Json.TryParseObject(Encoding.UTF8.GetString(
+                    Convert.FromBase64String(payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '='))));
+                var channel = ApiClient.Text((claims?["attributes"] as JObject)?["channel"]);
+                return string.IsNullOrEmpty(channel) ? MainChannel : channel;
+            }
+            catch (FormatException)
+            {
+                return MainChannel;
+            }
         }
 
         void ForgetPending()
@@ -364,6 +396,8 @@ namespace Toaba
                 session = null;
                 Forget(Profile);
             }
+            if (session != null)
+                session.Channel = ChannelOf(session.AccessToken);
             var flow = Load<PendingCode>(PendingKey);
             pendingEmail = flow == null ? null : new EmailVerification(this, flow.Email, flow);
         }

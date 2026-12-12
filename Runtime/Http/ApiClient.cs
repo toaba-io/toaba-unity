@@ -294,7 +294,7 @@ namespace Toaba.Http
             return Encoding.UTF8.GetString(end, 0, read);
         }
 
-        static string Text(JToken token) => token?.Type == JTokenType.String ? (string)token : null;
+        internal static string Text(JToken token) => token?.Type == JTokenType.String ? (string)token : null;
 
         // Real time, so Time.timeScale = 0 doesn't stall it.
         static async Awaitable WaitRealtimeAsync(TimeSpan duration, CancellationToken cancellation)

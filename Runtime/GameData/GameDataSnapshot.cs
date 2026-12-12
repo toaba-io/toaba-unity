@@ -9,18 +9,19 @@ namespace Toaba
     {
         readonly GameDataDeploy deploy;
 
-        public string Bookmark { get; }
-        public string ManifestSha256 { get; }
-        public string Change { get; }
-        public string DefinitionsSha256 { get; }
+        /// <summary>The deploy's record, with its manifest read. Only its channel and bookmark change.</summary>
+        public GameDataRecord Record { get; }
+
+        public string Channel => Record.Channel;
+        public string Bookmark => Record.Bookmark;
+        public string ManifestSha256 => Record.ManifestFile.Sha256;
+        public string Change => Record.Manifest.Change;
+        public string DefinitionsSha256 => Record.Manifest.Definitions.Sha256;
 
         /// <param name="deploy">The deploy read, which holds the registered types' tables.</param>
-        public GameDataSnapshot(string bookmark, string manifestSha256, string change, string definitionsSha256, GameDataDeploy deploy)
+        public GameDataSnapshot(GameDataRecord record, GameDataDeploy deploy)
         {
-            Bookmark = bookmark;
-            ManifestSha256 = manifestSha256;
-            Change = change;
-            DefinitionsSha256 = definitionsSha256;
+            Record = record;
             this.deploy = deploy;
         }
 

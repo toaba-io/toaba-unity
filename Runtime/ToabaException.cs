@@ -82,8 +82,8 @@ namespace Toaba
         public const string Unauthenticated = "unauthenticated";
 
         /// <summary>
-        /// The content's environment, bucket, tag or file doesn't exist, or the game data's bookmark
-        /// serves nothing yet.
+        /// The content's environment, bucket, tag or file doesn't exist, or the player's channel
+        /// serves no game data yet.
         /// </summary>
         public const string NotFound = "not_found";
 

@@ -16,6 +16,8 @@ namespace Toaba.Tests
         GameDataBackend backend;
         List<TimeSpan> waits;
         List<string> warnings;
+        MemoryStore store;
+        PlayersService players;
         GameDataService gameData;
         GameObject host;
 
@@ -25,6 +27,7 @@ namespace Toaba.Tests
             backend = new GameDataBackend();
             waits = new List<TimeSpan>();
             warnings = new List<string>();
+            store = new MemoryStore();
             GameDataSchema_.Register_(definitionsSha256: backend.Definitions);
             Launch();
         }
@@ -38,12 +41,42 @@ namespace Toaba.Tests
                 UnityEngine.Object.DestroyImmediate(host);
         }
 
-        // A new service over the same folder, as after the game restarts, read through Toaba.GameData.
-        void Launch(string gameVersion = "1.4.0", AppLifecycle lifecycle = null, string bookmark = "production")
+        // A new client over the same folder and saved session, as after the game restarts, read through Toaba.GameData.
+        void Launch(string gameVersion = "1.4.0", AppLifecycle lifecycle = null)
         {
             var api = backend.Api(waits);
-            gameData = new GameDataService("app_1", api, bookmark, backend.Folder, gameVersion, warnings.Add, _ => null, lifecycle);
-            ToabaClient.Shared = new ToabaClient("app_1", api, new MemoryStore()) { GameData = gameData };
+            var client = new ToabaClient("app_1", api, store);
+            players = client.Players;
+            gameData = new GameDataService("app_1", api, players, backend.Folder, gameVersion, warnings.Add, _ => null, lifecycle);
+            client.GameData = gameData;
+            ToabaClient.Shared = client;
+        }
+
+        // Waits for the next download made in the background.
+        Task<bool> NextUpdate()
+        {
+            var downloaded = new TaskCompletionSource<bool>();
+            gameData.UpdateDownloaded += () => downloaded.TrySetResult(true);
+            return downloaded.Task;
+        }
+
+        static async Task<bool> Done(Task<bool> task) =>
+            await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(10))) == task;
+
+        // Points staging at bookmark next-release, which serves hero Aria II.
+        void StagingDeployed()
+        {
+            backend.Target = ("staging", "next-release");
+            backend.Deploy("change_2", Part(2, 0, Hero(1, "Aria II")));
+            backend.Target = ("main", "production");
+        }
+
+        // Completes once the next channel request has reached Toaba, before it's answered.
+        Task ChannelAsked()
+        {
+            var asked = new TaskCompletionSource<bool>();
+            backend.AfterBookmark = () => asked.TrySetResult(true);
+            return asked.Task;
         }
 
         // Loads a first deploy of the parts, then forgets the requests that took.
@@ -74,25 +107,27 @@ namespace Toaba.Tests
                 Part(4, 0, Instance(1, ("n1n2n3n4", 60))),
                 Part(5, 0, Instance(7, ("k3x9ab2f", "Sword")))); // read by no registered type
 
+            Assert.That((GameData.Channel, GameData.Bookmark), Is.EqualTo(((string)null, (string)null)));
             var first = gameData.LoadAsync();
             var second = gameData.LoadAsync();
             await first;
             await second;
 
+            Assert.That((GameData.Channel, GameData.Bookmark), Is.EqualTo(("main", "production")));
             Assert.That(GameData.All<Hero>().Select(hero => hero.Number), Is.EqualTo(new[] { 1L, 2L, 1001L }));
             Assert.That(Keys(), Is.EqualTo(new[] { "Aria", "Bo", "Cid" }));
             Assert.That(GameData.Get<Settings>().MaxLevel, Is.EqualTo(60));
             Assert.That(GameData.ChangeId, Is.EqualTo("change_1"));
             Assert.That(GameData.DefinitionsSha256, Is.EqualTo(backend.Definitions));
-            Assert.That(backend.BookmarkRequests(), Has.Length.EqualTo(1));
+            Assert.That(backend.ChannelRequests(), Has.Length.EqualTo(1));
             Assert.That(backend.ObjectRequests(), Has.Length.EqualTo(5));
 
-            // Nothing new: only the bookmark is asked for.
+            // Nothing new: only the channel is asked for.
             Launch();
             await gameData.LoadAsync();
             await gameData.CheckAsync();
 
-            Assert.That(backend.BookmarkRequests(), Has.Length.EqualTo(2));
+            Assert.That(backend.ChannelRequests(), Has.Length.EqualTo(2));
             Assert.That(backend.ObjectRequests(), Has.Length.EqualTo(5));
             Assert.That(gameData.HasUpdate, Is.False);
 
@@ -102,39 +137,173 @@ namespace Toaba.Tests
 
             Assert.That(Keys(), Is.EqualTo(new[] { "Aria", "Bo", "Cid" }));
             Assert.That(GameData.Get<Settings>().MaxLevel, Is.EqualTo(60));
+            Assert.That((GameData.Channel, GameData.Bookmark), Is.EqualTo(("main", "production")));
         }
 
         [Test]
-        public async Task An_empty_bookmark_loads_the_apps_default_and_keeps_its_name_after_a_launch_from_the_device()
+        public async Task A_signed_in_player_loads_the_channel_their_token_names()
         {
-            Launch(bookmark: " ");
             backend.Deploy("change_1", Part(2, 0, Hero(1, "Aria")));
+            StagingDeployed();
+            backend.PlayerChannel = "staging";
+            await players.SignInAnonymouslyAsync();
 
-            Assert.That(GameData.Bookmark, Is.Null);
             await gameData.LoadAsync();
 
-            Assert.That(GameData.Bookmark, Is.EqualTo("production"));
+            Assert.That((GameData.Channel, GameData.Bookmark), Is.EqualTo(("staging", "next-release")));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria II" }));
+            Assert.That((backend.ChannelRequests("staging").Length, backend.ChannelRequests().Length), Is.EqualTo((1, 0)));
+        }
+
+        [Test]
+        public async Task A_player_moved_to_another_channel_after_loading_gets_its_data_as_an_update_and_the_device_keeps_it()
+        {
+            await LoadedAsync(Part(2, 0, Hero(1, "Aria")));
+            StagingDeployed();
+            var update = NextUpdate();
+
+            backend.PlayerChannel = "staging";
+            await players.SignInAnonymouslyAsync();
+
+            Assert.That(await Done(update), Is.True);
+            Assert.That((GameData.Channel, gameData.HasUpdate), Is.EqualTo(("main", true)));
             Assert.That(Keys(), Is.EqualTo(new[] { "Aria" }));
-            Assert.That((backend.BookmarkRequests(Default).Length, backend.BookmarkRequests().Length), Is.EqualTo((1, 0)));
+            Assert.That(await GameData.ApplyAsync(), Is.True);
+            Assert.That((GameData.Channel, GameData.Bookmark), Is.EqualTo(("staging", "next-release")));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria II" }));
 
-            backend.Server.Dispose();
-            Launch(bookmark: null);
+            Launch();
             await gameData.LoadAsync();
 
-            Assert.That(GameData.Bookmark, Is.EqualTo("production"));
+            Assert.That((GameData.Channel, GameData.Bookmark), Is.EqualTo(("staging", "next-release")));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria II" }));
+        }
+
+        [Test]
+        public async Task A_renewed_token_in_the_same_channel_offers_no_update_and_signing_out_offers_mains_data()
+        {
+            backend.Deploy("change_1", Part(2, 0, Hero(1, "Aria")));
+            StagingDeployed();
+            backend.PlayerChannel = "staging";
+            backend.TokenSeconds = 60;
+            await players.SignInAnonymouslyAsync();
+            await gameData.LoadAsync();
+
+            await players.GetAccessTokenAsync();
+            await gameData.CheckAsync();
+
+            Assert.That(backend.Server.Requests.Count(request => request.Path == "/v1/auth/sessions/refresh"), Is.EqualTo(3));
+            Assert.That(backend.ChannelRequests("staging"), Has.Length.EqualTo(2));
+            Assert.That((GameData.Channel, gameData.HasUpdate), Is.EqualTo(("staging", false)));
+
+            var update = NextUpdate();
+            await players.SignOutAsync();
+
+            Assert.That(await Done(update), Is.True);
+            Assert.That(await GameData.ApplyAsync(), Is.True);
+            Assert.That((GameData.Channel, GameData.Bookmark), Is.EqualTo(("main", "production")));
             Assert.That(Keys(), Is.EqualTo(new[] { "Aria" }));
         }
 
         [Test]
-        public async Task A_set_bookmark_is_trimmed_and_an_app_with_no_default_has_none_to_load()
+        public async Task A_check_renews_an_expiring_token_first_and_goes_on_when_it_cant()
         {
-            Launch(bookmark: "");
-            var none = await Expect.Throws<ToabaException>(async () => await gameData.LoadAsync());
+            await LoadedAsync(Part(2, 0, Hero(1, "Aria")));
+            StagingDeployed();
+            backend.TokenSeconds = 60;
+            await players.SignInAnonymouslyAsync();
+            backend.PlayerChannel = "staging";
+            backend.RefreshFails = true;
 
-            Assert.That((none.Code, none.Status, none.Message), Is.EqualTo((ErrorCodes.NotFound, 404, GameDataService.NoDefault)));
+            Assert.That(await gameData.CheckAsync(), Is.False);
+            Assert.That(backend.ChannelRequests(), Has.Length.EqualTo(1));
 
-            Launch(bookmark: " production ");
-            Assert.That(GameData.Bookmark, Is.EqualTo("production"));
+            backend.RefreshFails = false;
+            Assert.That(await gameData.CheckAsync(), Is.True);
+            Assert.That(await gameData.ApplyAsync(), Is.True);
+            Assert.That(GameData.Channel, Is.EqualTo("staging"));
+        }
+
+        [Test]
+        public async Task A_channel_serving_the_deploy_in_use_takes_it_over_without_an_update()
+        {
+            await LoadedAsync(Part(2, 0, Hero(1, "Aria")));
+            backend.Target = ("staging", "next-release");
+            backend.Deploy("change_1", Part(2, 0, Hero(1, "Aria")));
+            var downloads = 0;
+            gameData.UpdateDownloaded += () => downloads++;
+
+            backend.PlayerChannel = "staging";
+            await players.SignInAnonymouslyAsync();
+            await gameData.CheckAsync();
+
+            Assert.That((GameData.Channel, GameData.Bookmark, gameData.HasUpdate, downloads), Is.EqualTo(("staging", "next-release", false, 0)));
+            Assert.That(backend.ObjectRequests(), Is.Empty);
+
+            Launch();
+            await gameData.LoadAsync();
+
+            Assert.That((GameData.Channel, GameData.Bookmark), Is.EqualTo(("staging", "next-release")));
+        }
+
+        [Test]
+        public async Task A_sign_in_during_a_check_checks_the_new_channel_and_keeps_only_its_deploy()
+        {
+            await LoadedAsync(Part(2, 0, Hero(1, "Aria")));
+            backend.Deploy("change_3", Part(2, 0, Hero(1, "Aria III")));
+            StagingDeployed();
+            var asked = ChannelAsked();
+            var check = gameData.CheckAsync();
+            await asked;
+
+            backend.PlayerChannel = "staging";
+            await players.SignInAnonymouslyAsync();
+
+            Assert.That(await check, Is.True);
+            Assert.That(backend.ChannelRequests("staging"), Has.Length.EqualTo(1));
+            Assert.That(await gameData.ApplyAsync(), Is.True);
+            Assert.That((GameData.Channel, Keys().Single()), Is.EqualTo(("staging", "Aria II")));
+        }
+
+        [Test]
+        public async Task A_download_for_a_channel_the_player_left_isnt_kept()
+        {
+            await LoadedAsync(Part(2, 0, Hero(1, "Aria")));
+            backend.Deploy("change_2", Part(2, 0, Hero(1, "Aria II")));
+            var asked = ChannelAsked();
+            var check = gameData.CheckAsync();
+            await asked;
+
+            backend.PlayerChannel = "staging";
+            await players.SignInAnonymouslyAsync();
+            var none = await Expect.Throws<ToabaException>(async () => await check);
+
+            Assert.That((none.Code, none.Message), Is.EqualTo((ErrorCodes.NotFound, "Channel staging serves no game data yet.")));
+            Assert.That(gameData.HasUpdate, Is.False);
+            Assert.That(await gameData.ApplyAsync(), Is.False);
+        }
+
+        [Test]
+        public async Task A_sign_in_during_the_first_download_loads_main_and_offers_the_players_channel_once_it_has_data()
+        {
+            backend.Deploy("change_1", Part(2, 0, Hero(1, "Aria")));
+            var asked = ChannelAsked();
+            var load = gameData.LoadAsync();
+            await asked;
+
+            backend.PlayerChannel = "staging";
+            await players.SignInAnonymouslyAsync();
+            await load;
+
+            Assert.That((GameData.Channel, Keys().Single()), Is.EqualTo(("main", "Aria")));
+            var none = await Expect.Throws<ToabaException>(async () => await gameData.CheckAsync());
+            Assert.That(none.Message, Is.EqualTo("Channel staging serves no game data yet."));
+            Assert.That(gameData.HasUpdate, Is.False);
+
+            StagingDeployed();
+            Assert.That(await gameData.CheckAsync(), Is.True);
+            Assert.That(await gameData.ApplyAsync(), Is.True);
+            Assert.That((GameData.Channel, Keys().Single()), Is.EqualTo(("staging", "Aria II")));
         }
 
         // Overwrites a stored file with zeros of the same length.
@@ -185,7 +354,7 @@ namespace Toaba.Tests
             backend.Server.Dispose();
             var offline = await Expect.Throws<ToabaException>(async () => await gameData.LoadAsync());
 
-            Assert.That((none.Code, none.Status), Is.EqualTo((ErrorCodes.NotFound, 404)));
+            Assert.That((none.Code, none.Status, none.Message), Is.EqualTo((ErrorCodes.NotFound, 404, "The app serves no game data yet.")));
             Assert.That(offline.Code, Is.EqualTo(ErrorCodes.NetworkError));
             Assert.That(gameData.IsLoaded, Is.False);
             var reads = new TestDelegate[]
@@ -308,15 +477,14 @@ namespace Toaba.Tests
             var lifecycle = host.AddComponent<AppLifecycle>();
             Launch(lifecycle: lifecycle);
             await LoadedAsync(Part(2, 0, Hero(1, "Aria")));
-            var downloaded = new TaskCompletionSource<bool>();
-            gameData.UpdateDownloaded += () => downloaded.TrySetResult(true);
+            var update = NextUpdate();
 
             backend.Deploy("change_2", Part(2, 0, Hero(1, "Aria II")));
             lifecycle.Changed(false);
             lifecycle.Changed(true);
 
-            Assert.That(await Task.WhenAny(downloaded.Task, Task.Delay(TimeSpan.FromSeconds(10))), Is.SameAs(downloaded.Task));
-            Assert.That(backend.BookmarkRequests(), Has.Length.EqualTo(1));
+            Assert.That(await Done(update), Is.True);
+            Assert.That(backend.ChannelRequests(), Has.Length.EqualTo(1));
             Assert.That(await gameData.ApplyAsync(), Is.True);
             Assert.That(Keys(), Is.EqualTo(new[] { "Aria II" }));
         }

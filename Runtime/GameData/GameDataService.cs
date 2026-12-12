@@ -8,27 +8,24 @@ using UnityEngine;
 
 namespace Toaba
 {
-    // The game data a bookmark serves, kept on the device. A newer deploy is downloaded whole in
-    // the background and kept as pending until the next launch or ApplyAsync.
+    // The game data the player's channel serves, kept on the device. A newer deploy, or the deploy
+    // of a channel the player moved to, is downloaded whole in the background and kept as pending
+    // until the next launch or ApplyAsync.
     internal sealed class GameDataService
     {
-        internal const string NoDefault = "The app has no default bookmark, or it serves no game data yet.";
+        const string Key = "game_data";
 
-        /// <summary>A bookmark's name trimmed, or null for the app's default when empty.</summary>
-        internal static string Named(string bookmark) => string.IsNullOrWhiteSpace(bookmark) ? null : bookmark.Trim();
+        internal static string ChannelPath(string appId, string channel) =>
+            $"/v1/game_data/apps/{Uri.EscapeDataString(appId)}/channels/{Uri.EscapeDataString(channel)}";
 
-        /// <summary>The game data route of a bookmark, or of the app's default when empty.</summary>
-        internal static string BookmarkPath(string appId, string bookmark) =>
-            Named(bookmark) is { } name
-                ? $"/v1/game_data/apps/{Uri.EscapeDataString(appId)}/bookmarks/{Uri.EscapeDataString(name)}"
-                : $"/v1/game_data/apps/{Uri.EscapeDataString(appId)}/default_bookmark";
+        internal static string NoGameData(string channel) =>
+            channel == PlayersService.MainChannel ? "The app serves no game data yet." : $"Channel {channel} serves no game data yet.";
 
+        readonly string appId;
         readonly ApiClient api;
+        readonly PlayersService players;
         readonly HashStore store;
         readonly FileFetch fetch;
-        readonly string named;
-        readonly string bookmarkPath;
-        readonly string key;
         readonly string gameVersion;
         readonly Action<string> log;
         readonly bool development;
@@ -37,7 +34,9 @@ namespace Toaba
         GameDataRecord pending; // a complete download
         volatile GameDataSnapshot snapshot;
 
-        public string Bookmark => snapshot?.Bookmark ?? named;
+        public string Channel => snapshot?.Channel;
+
+        public string Bookmark => snapshot?.Bookmark;
 
         public bool IsLoaded => snapshot != null;
 
@@ -56,18 +55,17 @@ namespace Toaba
         internal GameDataService(
             string appId,
             ApiClient api,
-            string bookmark,
+            PlayersService players,
             string folder = null,
             string gameVersion = null,
             Action<string> log = null,
             Func<string, long?> freeSpace = null,
             AppLifecycle lifecycle = null)
         {
-            named = Named(bookmark);
-            bookmarkPath = BookmarkPath(appId, bookmark);
             var filesPath = $"/v1/game_data/apps/{Uri.EscapeDataString(appId)}/files/";
-            key = Crypto.Hex(Crypto.Sha256(bookmarkPath));
+            this.appId = appId;
             this.api = api;
+            this.players = players;
             store = new HashStore(
                 folder ?? Path.Combine(Application.persistentDataPath, "Toaba", "GameData", appId),
                 freeSpace ?? Disk.FreeSpace);
@@ -77,6 +75,11 @@ namespace Toaba
             development = Debug.isDebugBuild;
             loading = new SharedTask<bool>(LoadOnceAsync, keepSuccess: true);
             checking = new SharedTask<bool>(CheckOnceAsync);
+            players.SessionChanged += () =>
+            {
+                if (IsLoaded && players.Channel != (pending?.Channel ?? snapshot.Channel))
+                    CheckInBackground();
+            };
             if (lifecycle != null)
                 lifecycle.Resumed += () =>
                 {
@@ -88,7 +91,7 @@ namespace Toaba
         /// <summary>
         /// Loads the game data on the device, first moving to a deploy downloaded in full on an
         /// earlier launch, then checks for a newer deploy in the background. With no game data on
-        /// the device, it waits for the whole deploy the bookmark serves.
+        /// the device, it waits for the whole deploy the player's channel serves.
         /// </summary>
         public async Awaitable LoadAsync(CancellationToken cancellation = default) => await loading.RunAsync(cancellation);
 
@@ -99,12 +102,15 @@ namespace Toaba
         public async Awaitable<bool> ApplyAsync(CancellationToken cancellation = default)
         {
             _ = Snapshot;
-            return await ApplyPendingAsync(cancellation);
+            var applied = await ApplyPendingAsync(cancellation);
+            if (applied)
+                LogLoaded();
+            return applied;
         }
 
         /// <summary>
-        /// Asks for the bookmark and downloads a newer deploy: as pending, or as the one in use when
-        /// none is loaded.
+        /// Asks for the player's channel and downloads a deploy other than the one in use: as
+        /// pending, or as the one in use when none is loaded.
         /// </summary>
         internal Task<bool> CheckAsync(CancellationToken cancellation = default) => checking.RunAsync(cancellation);
 
@@ -112,7 +118,7 @@ namespace Toaba
         {
             pending = await Threads.Run(() =>
             {
-                store.Open(key);
+                store.Open(Key);
                 return Load(pending: true);
             });
             var applied = false;
@@ -133,27 +139,37 @@ namespace Toaba
                         }
                         catch (Exception error) when (Unreadable(error))
                         {
-                            await Threads.Run(() => store.Forget(key));
+                            await Threads.Run(() => store.Forget(Key));
                         }
                 }, CancellationToken.None);
-            if (IsLoaded)
+            var fromDevice = IsLoaded;
+            if (!fromDevice)
             {
+                try
+                {
+                    await CheckAsync();
+                }
+                catch (ToabaException error) when (error.Code == ErrorCodes.NetworkError)
+                {
+                    throw new ToabaException(error.Code, "The device has no game data yet and couldn't download it. " + error.Message);
+                }
+                if (!IsLoaded)
+                    throw GameDataManifest.Unreadable();
+            }
+            if (fromDevice || players.Channel != Channel)
                 CheckInBackground();
-                return true;
-            }
-            try
-            {
-                await CheckAsync();
-            }
-            catch (ToabaException error) when (error.Code == ErrorCodes.NetworkError)
-            {
-                throw new ToabaException(error.Code, "The device has no game data yet and couldn't download it. " + error.Message);
-            }
-            return IsLoaded ? true : throw GameDataManifest.Unreadable();
+            LogLoaded();
+            return true;
+        }
+
+        void LogLoaded()
+        {
+            if (development)
+                Debug.Log($"Game data loaded from channel {Channel} (bookmark {Bookmark}).");
         }
 
         GameDataRecord Load(bool pending) =>
-            store.Load<GameDataRecord>(key, pending) is { } record && (record.ManifestFile?.IsValid() ?? false) ? record : null;
+            store.Load<GameDataRecord>(Key, pending) is { } record && (record.ManifestFile?.IsValid() ?? false) ? record : null;
 
         async Task<bool> ApplyPendingAsync(CancellationToken cancellation)
         {
@@ -181,7 +197,7 @@ namespace Toaba
         async Task UseAsync(GameDataRecord record)
         {
             var read = await ReadAsync(record);
-            await Threads.Run(() => store.Switch(key, record.Hashes(), record));
+            await Threads.Run(() => store.Switch(Key, record.Hashes(), record));
             snapshot = read;
         }
 
@@ -216,54 +232,82 @@ namespace Toaba
         Task DropPendingAsync()
         {
             pending = null;
-            return Threads.Run(() => store.DropPending(key));
+            return Threads.Run(() => store.DropPending(Key));
         }
 
         async Task<bool> CheckOnceAsync()
         {
-            var downloaded = await fetch.InRoundsAsync<bool>(async _ =>
+            if (players.IsSignedIn)
+                try
+                {
+                    await players.FreshSessionAsync();
+                }
+                catch (ToabaException)
+                {
+                }
+            var loaded = IsLoaded;
+            string channel;
+            bool downloaded;
+            // A check asked for while this one runs joins it, so this one checks again when the channel changed.
+            do
             {
-                var bookmark = GameDataBookmark.Read(await AskBookmarkAsync());
-                var sha256 = bookmark.Manifest.Sha256;
-                if (sha256 == snapshot?.ManifestSha256)
-                {
-                    // The bookmark went back to the deploy in use.
-                    if (pending != null)
-                        await store.InTurn(DropPendingAsync, CancellationToken.None);
-                    return (false, null);
-                }
-                if (sha256 == pending?.ManifestFile.Sha256)
-                    return (false, null);
-                if (GameVersion.IsBelow(gameVersion, bookmark.MinClientVersion))
-                {
-                    if (!IsLoaded)
-                        throw new ToabaException(ErrorCodes.UpdateRequired,
-                            $"The game data needs version {bookmark.MinClientVersion} of the game or later, and the device has none yet. Update the game.");
-                    return (false, null);
-                }
-                var (record, moved) = await store.Guarded(() => DownloadAsync(bookmark));
-                return (record != null, moved);
-            }, CancellationToken.None);
+                channel = players.Channel;
+                downloaded = await CheckChannelAsync(channel);
+            } while (loaded && channel != players.Channel);
             // On a first launch the download is the deploy in use, not an update.
             if (downloaded && HasUpdate)
                 Events.Raise(UpdateDownloaded);
             return downloaded;
         }
 
-        async Task<ApiResponse> AskBookmarkAsync()
+        Task<bool> CheckChannelAsync(string channel) => fetch.InRoundsAsync<bool>(async _ =>
+        {
+            var bookmark = GameDataChannel.Read(await AskChannelAsync(channel)).Bookmark;
+            var sha256 = bookmark.Manifest.Sha256;
+            if (sha256 == snapshot?.ManifestSha256)
+            {
+                await store.InTurn(() => ServeCurrentAsync(channel, bookmark.Id), CancellationToken.None);
+                return (false, null);
+            }
+            if (channel == pending?.Channel && sha256 == pending.ManifestFile.Sha256)
+                return (false, null);
+            if (GameVersion.IsBelow(gameVersion, bookmark.MinClientVersion))
+            {
+                if (!IsLoaded)
+                    throw new ToabaException(ErrorCodes.UpdateRequired,
+                        $"The game data needs version {bookmark.MinClientVersion} of the game or later, and the device has none yet. Update the game.");
+                return (false, null);
+            }
+            var (record, moved) = await store.Guarded(() => DownloadAsync(channel, bookmark));
+            return (record != null, moved);
+        }, CancellationToken.None);
+
+        async Task<ApiResponse> AskChannelAsync(string channel)
         {
             try
             {
-                return await api.SendAsync("GET", bookmarkPath);
+                return await api.SendAsync("GET", ChannelPath(appId, channel));
             }
-            catch (ToabaException error) when (named == null && error.Code == ErrorCodes.NotFound)
+            catch (ToabaException error) when (error.Code == ErrorCodes.NotFound)
             {
-                throw new ToabaException(error.Code, NoDefault, error.Status, requestId: error.RequestId);
+                throw new ToabaException(error.Code, NoGameData(channel), error.Status, requestId: error.RequestId);
             }
         }
 
+        // Runs in the store's turn.
+        Task ServeCurrentAsync(string channel, string bookmark)
+        {
+            var current = snapshot.Record;
+            if (current.Channel == channel && current.Bookmark == bookmark)
+                return pending == null ? Task.CompletedTask : DropPendingAsync();
+            current.Channel = channel;
+            current.Bookmark = bookmark;
+            pending = null;
+            return Threads.Run(() => store.Switch(Key, current.Hashes(), current));
+        }
+
         // Downloads a deploy and keeps it, or returns why the bookmark looks moved.
-        async Task<(GameDataRecord, ToabaException)> DownloadAsync(GameDataBookmark bookmark)
+        async Task<(GameDataRecord, ToabaException)> DownloadAsync(string channel, GameDataBookmark bookmark)
         {
             store.CreateFolders();
             var manifestFile = bookmark.Manifest;
@@ -280,18 +324,21 @@ namespace Toaba
             moved = await fetch.FetchAsync(missing.Files, missing.PartBytes, null, CancellationToken.None);
             if (moved != null)
                 return (null, moved);
-            var record = new GameDataRecord { Bookmark = bookmark.Id, ManifestFile = manifestFile, Manifest = manifest };
+            var record = new GameDataRecord { Channel = channel, Bookmark = bookmark.Id, ManifestFile = manifestFile, Manifest = manifest };
+            var kept = true;
             await store.InTurn(async () =>
             {
-                if (IsLoaded)
+                if (!IsLoaded)
+                    await UseAsync(record);
+                else if (channel == players.Channel)
                 {
-                    await Threads.Run(() => store.SavePending(key, record.Hashes(), record));
+                    await Threads.Run(() => store.SavePending(Key, record.Hashes(), record));
                     pending = record;
                 }
                 else
-                    await UseAsync(record);
+                    kept = false;
             }, CancellationToken.None);
-            return (record, null);
+            return (kept ? record : null, null);
         }
 
         void CheckInBackground() => SharedTask.RunInBackground(() => CheckAsync());

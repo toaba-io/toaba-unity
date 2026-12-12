@@ -2,8 +2,9 @@
 
 ## 0.2.0
 
-- `Toaba.GameData`: the game data deployed to a bookmark, or to the app's default bookmark, kept
-  on the device and updated in the background.
+- `Toaba.GameData`: the game data of the player's channel, kept on the device and updated in the
+  background, also when a sign-in or sign-out moves the player to another channel.
+- `Toaba.GameData.Channel` and `Bookmark`: where the loaded game data comes from.
 - Generated game data code: typed reads with `All`, `Get`, `TryGet`, `Find` and `TryFind`.
 - Ownable templates implement `IOwnable`, counters are `PlayerCounter` properties, and an ownable
   parameter is a `Ref<IOwnable>`.
