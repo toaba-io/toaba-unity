@@ -50,6 +50,8 @@ jobs:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
+          # The latest release can lack its binaries, as v0.1.80 did.
+          cliVersion: v0.1.79
           projectPath: TestProject~
           testMode: editmode
           # The repository is the package: Unity would import a folder without "~" into it,
