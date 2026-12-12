@@ -113,14 +113,16 @@ namespace Toaba.Tests
             Assert.That(GameData.Bookmark, Is.Null);
             await gameData.LoadAsync();
 
-            Assert.That((GameData.Bookmark, Keys()), Is.EqualTo(("production", new[] { "Aria" })));
+            Assert.That(GameData.Bookmark, Is.EqualTo("production"));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria" }));
             Assert.That((backend.BookmarkRequests(Default).Length, backend.BookmarkRequests().Length), Is.EqualTo((1, 0)));
 
             backend.Server.Dispose();
             Launch(bookmark: null);
             await gameData.LoadAsync();
 
-            Assert.That((GameData.Bookmark, Keys()), Is.EqualTo(("production", new[] { "Aria" })));
+            Assert.That(GameData.Bookmark, Is.EqualTo("production"));
+            Assert.That(Keys(), Is.EqualTo(new[] { "Aria" }));
         }
 
         [Test]
