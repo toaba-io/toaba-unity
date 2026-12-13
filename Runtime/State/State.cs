@@ -24,7 +24,8 @@ namespace Toaba
         public static bool IsLoaded => Service.IsLoaded;
 
         /// <summary>
-        /// Raised when the player's state is loaded, changes or is cleared. A handler checks
+        /// Raised when the player's state is loaded, changes or is cleared, and when a counter
+        /// lapses to 0 at its <see cref="Toaba.Counter.ExpireTime"/>. A handler checks
         /// <see cref="IsLoaded"/> before reading.
         /// </summary>
         public static event Action Changed
@@ -36,7 +37,7 @@ namespace Toaba
         /// <summary>How many of the item the player has, 0 when none.</summary>
         public static long Quantity(IOwnable item) => Service.Snapshot.Quantity(item);
 
-        /// <summary>The player's counter, 0 and without an update time when never set.</summary>
+        /// <summary>The player's counter, 0 and without an update time when never set, and 0 once lapsed.</summary>
         public static Counter Counter(PlayerCounter counter) => Service.Snapshot.Counter(counter);
 
         /// <summary>The instances of <typeparamref name="T"/> in the game data in use that the player has at least one of, by instance number.</summary>

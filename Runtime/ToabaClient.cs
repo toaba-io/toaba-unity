@@ -46,7 +46,7 @@ namespace Toaba
 
         internal StateService State
         {
-            get => state ??= new StateService(Players, Lifecycle);
+            get => state ??= new StateService(Players, Clock, Lifecycle);
             set => state = value;
         }
 

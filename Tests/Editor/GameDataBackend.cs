@@ -33,8 +33,8 @@ namespace Toaba.Tests
         public List<(long Id, long Quantity, long Revision)> Items { get; } = new List<(long, long, long)>();
 
         /// <summary>The player's counters, in the order Toaba lists them.</summary>
-        public List<(long Counter, long Subject, long Value, long Revision, string UpdateTime)> Counters { get; } =
-            new List<(long, long, long, long, string)>();
+        public List<(long Counter, long Subject, long Value, long Revision, string UpdateTime, string ExpireTime)> Counters { get; } =
+            new List<(long, long, long, long, string, string)>();
 
         const int StatePageRows = 2;
 
@@ -185,7 +185,7 @@ namespace Toaba.Tests
                 return Page(request, "items", Items.Select(item => ((object)new { item.Id, item.Quantity }, item.Revision)));
             if (path == StatePath + "/counters")
                 return Page(request, "counters", Counters.Select(counter =>
-                    ((object)new { counter.Counter, counter.Subject, counter.Value, counter.UpdateTime }, counter.Revision)));
+                    ((object)new { counter.Counter, counter.Subject, counter.Value, counter.UpdateTime, counter.ExpireTime }, counter.Revision)));
             if (path.StartsWith(Channels))
             {
                 var channel = path.Substring(Channels.Length);

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+
+- `Counter.ExpireTime`: when the counter's value lapses to 0.
+- `Toaba.State` reads a lapsed counter as 0 and raises `Changed` when it lapses.
+
 ## 0.2.0
 
 - `Toaba.GameData`: the game data of the player's channel, kept on the device and updated in the

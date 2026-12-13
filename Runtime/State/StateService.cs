@@ -16,6 +16,7 @@ namespace Toaba
         const string PageSize = "1000";
 
         readonly PlayersService players;
+        readonly ClockService clock;
         readonly Action<string> log;
         readonly SharedTask<bool> loading;
         readonly SharedTask<bool> catchingUp;
@@ -24,6 +25,7 @@ namespace Toaba
         int generation;
         long told;
         bool following;
+        DateTimeOffset? nextLapse;
 
         public bool IsLoaded => snapshot != null;
 
@@ -32,9 +34,10 @@ namespace Toaba
         internal StateSnapshot Snapshot => snapshot
             ?? throw new ToabaException(ErrorCodes.StateNotLoaded, "The player's state isn't loaded: await Toaba.State.LoadAsync() first.");
 
-        internal StateService(PlayersService players, AppLifecycle lifecycle = null, Action<string> log = null)
+        internal StateService(PlayersService players, ClockService clock, AppLifecycle lifecycle = null, Action<string> log = null)
         {
             this.players = players;
+            this.clock = clock;
             this.log = log ?? Debug.LogWarning;
             loading = new SharedTask<bool>(LoadOnceAsync, keepSuccess: true);
             catchingUp = new SharedTask<bool>(CatchUpOnceAsync);
@@ -47,7 +50,10 @@ namespace Toaba
                 if (players.IsSignedIn)
                     LoadInBackground();
             };
+            clock.Synced += Poll;
             if (lifecycle != null)
+            {
+                lifecycle.Updated += Poll;
                 lifecycle.Resumed += () =>
                 {
                     if (snapshot is { } held)
@@ -55,6 +61,7 @@ namespace Toaba
                     else if (following && players.IsSignedIn)
                         LoadInBackground();
                 };
+            }
         }
 
         /// <summary>
@@ -111,15 +118,29 @@ namespace Toaba
 
         void Adopt(StateSnapshot next)
         {
-            snapshot = next;
+            Hold(next.At(snapshot?.Now).At(clock.TryGetUtcNow(out var now) ? now : null));
             Events.Raise(Changed);
+        }
+
+        internal void Poll()
+        {
+            if (nextLapse is not { } next || !clock.TryGetUtcNow(out var now) || now < next)
+                return;
+            Hold(snapshot.At(now));
+            Events.Raise(Changed);
+        }
+
+        void Hold(StateSnapshot next)
+        {
+            snapshot = next;
+            nextLapse = next?.NextLapse;
         }
 
         void Clear()
         {
             var held = snapshot != null;
             generation++;
-            snapshot = null;
+            Hold(null);
             owner = null;
             told = 0;
             loading.Forget();
@@ -195,6 +216,7 @@ namespace Toaba
         public long Subject;
         public long Value;
         public DateTimeOffset? UpdateTime;
+        public DateTimeOffset? ExpireTime;
     }
 
     [Preserve]

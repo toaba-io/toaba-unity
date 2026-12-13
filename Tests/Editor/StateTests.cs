@@ -15,11 +15,15 @@ namespace Toaba.Tests
     {
         const string RevisionHeader = "X-Toaba-State-Revision";
         const string Time = "2026-12-06T09:58:30.114210Z";
+        const string Later = "2026-12-06T10:01:00Z";
+        static readonly DateTimeOffset Now = new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero);
 
         GameDataBackend backend;
         MemoryStore store;
         PlayersService players;
         StateService state;
+        ClockService clock;
+        double seconds;
         GameObject host;
         List<string> warnings;
         int changes;
@@ -30,6 +34,7 @@ namespace Toaba.Tests
             backend = new GameDataBackend();
             store = new MemoryStore();
             warnings = new List<string>();
+            seconds = 1000;
             GameDataSchema_.Register_(definitionsSha256: backend.Definitions);
             Launch();
         }
@@ -50,7 +55,8 @@ namespace Toaba.Tests
             var client = new ToabaClient("app_1", api, store);
             players = client.Players;
             client.GameData = new GameDataService("app_1", api, players, backend.Folder, "1.4.0", _ => { }, _ => null);
-            client.State = state = new StateService(players, lifecycle, warnings.Add);
+            clock = new StatusService("app_1", new ApiClient("pk_test", backend.Server.Url, realtime: () => seconds)).Clock;
+            client.State = state = new StateService(players, clock, lifecycle, warnings.Add);
             state.Changed += () => changes++;
             ToabaClient.Shared = client;
         }
@@ -64,6 +70,16 @@ namespace Toaba.Tests
             await GameData.LoadAsync();
             await players.SignInAnonymouslyAsync();
         }
+
+        void Frame(double passed)
+        {
+            seconds += passed;
+            state.Poll();
+        }
+
+        void SyncedAt(DateTimeOffset time) => clock.Set(time, seconds, seconds);
+
+        Counter Bought => State.Counter(Currency(1).BoughtToday);
 
         async Task LoadedAsync()
         {
@@ -117,7 +133,7 @@ namespace Toaba.Tests
         {
             backend.Revision = 7;
             backend.Items.AddRange(new[] { (2L, 0L, 5L), (3L, 4L, 6L), (1L, 500L, 7L) });
-            backend.Counters.AddRange(new[] { (33L, 1L, 9L, 6L, Time), (33L, 3L, 2L, 7L, Time), (32L, 0L, 1L, 7L, Time) });
+            backend.Counters.AddRange(new[] { (33L, 1L, 9L, 6L, Time, Later), (33L, 3L, 2L, 7L, Time, null), (32L, 0L, 1L, 7L, Time, null) });
             await SignedInAsync();
 
             await State.LoadAsync();
@@ -130,7 +146,9 @@ namespace Toaba.Tests
             Assert.That(State.IsLoaded, Is.True);
             Assert.That(new[] { 1, 2, 3 }.Select(number => State.Quantity(Currency(number))), Is.EqualTo(new[] { 500L, 0L, 4L }));
             var bought = State.Counter(Currency(1).BoughtToday);
-            Assert.That((bought.Value, bought.UpdateTime), Is.EqualTo((9L, (DateTimeOffset?)DateTimeOffset.Parse(Time))));
+            Assert.That((bought.Value, bought.UpdateTime, bought.ExpireTime),
+                Is.EqualTo((9L, (DateTimeOffset?)DateTimeOffset.Parse(Time), (DateTimeOffset?)DateTimeOffset.Parse(Later))));
+            Assert.That(State.Counter(Currency(3).BoughtToday).ExpireTime, Is.Null);
             Assert.That(State.Counter(Currency(3).BoughtToday).Value, Is.EqualTo(2));
             Assert.That(State.Counter(new PlayerCounter(32, 0)).Value, Is.EqualTo(1));
             Assert.That(State.Counter(Currency(2).BoughtToday), Is.EqualTo(default(Counter)));
@@ -163,7 +181,7 @@ namespace Toaba.Tests
             backend.Revision = 6;
             backend.Items[0] = (1, 7, 5);
             backend.Items.Add((2, 2, 6));
-            backend.Counters.Add((33, 1, 4, 5, Time));
+            backend.Counters.Add((33, 1, 4, 5, Time, null));
             Answer("5");
 
             await Functions.CallAsync("shop/buy");
@@ -409,6 +427,110 @@ namespace Toaba.Tests
             Assert.That(backend.Server.Requests.Count(request => request.Path == "/v1/auth/sessions/refresh"), Is.EqualTo(1));
             Assert.That(backend.StateRequests(), Is.Empty);
             Assert.That((State.IsLoaded, changes), Is.EqualTo((true, 0)));
+        }
+
+        [Test]
+        public async Task A_counter_reads_its_value_until_its_expire_time_then_0_with_one_Changed()
+        {
+            SyncedAt(Now);
+            backend.Revision = 6;
+            backend.Counters.Add((33, 1, 9, 6, Time, Later));
+            backend.Counters.Add((33, 3, 2, 6, Time, Later));
+            backend.Counters.Add((32, 0, 1, 6, Time, null));
+            await LoadedAsync();
+
+            Frame(59.5);
+
+            Assert.That((Bought.Value, Bought.ExpireTime, changes), Is.EqualTo((9L, (DateTimeOffset?)DateTimeOffset.Parse(Later), 0)));
+
+            Frame(0.5);
+
+            Assert.That((Bought.Value, Bought.UpdateTime, Bought.ExpireTime, changes),
+                Is.EqualTo((0L, (DateTimeOffset?)DateTimeOffset.Parse(Time), (DateTimeOffset?)null, 1)));
+            Assert.That(State.Counter(Currency(3).BoughtToday).Value, Is.EqualTo(0));
+
+            Frame(3600);
+            SyncedAt(Now.AddYears(10));
+
+            var kept = State.Counter(new PlayerCounter(32, 0));
+            Assert.That((kept.Value, kept.ExpireTime, changes), Is.EqualTo((1L, (DateTimeOffset?)null, 1)));
+            Assert.That(backend.StateRequests(), Is.Empty);
+        }
+
+        [Test]
+        public async Task A_counter_whose_expire_time_passed_before_loading_reads_0_with_only_the_loads_Changed()
+        {
+            SyncedAt(Now.AddMinutes(5));
+            backend.Revision = 6;
+            backend.Counters.Add((33, 1, 9, 6, Time, Later));
+            await SignedInAsync();
+
+            await State.LoadAsync();
+            Frame(1);
+
+            Assert.That((Bought.Value, Bought.ExpireTime, changes), Is.EqualTo((0L, (DateTimeOffset?)null, 1)));
+        }
+
+        [Test]
+        public async Task A_catch_up_that_sets_a_later_expire_time_lapses_the_counter_then()
+        {
+            SyncedAt(Now);
+            backend.Revision = 6;
+            backend.Counters.Add((33, 1, 9, 6, Time, Later));
+            await LoadedAsync();
+            backend.Revision = 7;
+            backend.Counters[0] = (33, 1, 4, 7, Time, "2026-12-06T11:00:00Z");
+            Answer("7");
+
+            await Functions.CallAsync("shop/buy");
+            Frame(60);
+
+            Assert.That((Bought.Value, changes), Is.EqualTo((4L, 1)));
+
+            Frame(3540);
+
+            Assert.That((Bought.Value, changes), Is.EqualTo((0L, 2)));
+        }
+
+        [Test]
+        public async Task A_catch_up_after_the_clock_synced_back_keeps_a_lapsed_counter_at_0()
+        {
+            SyncedAt(Now);
+            backend.Revision = 6;
+            backend.Counters.Add((33, 1, 9, 6, Time, Later));
+            await LoadedAsync();
+            backend.Revision = 7;
+            backend.Items.Add((1, 3, 7));
+            Answer("7");
+            var held = HoldLists();
+
+            var call = Run(() => Functions.CallAsync("shop/buy"));
+            await backend.ListAsked.Task;
+            Frame(60);
+            SyncedAt(Now.AddSeconds(30));
+            held.SetResult(true);
+            await call;
+            Frame(1);
+
+            Assert.That((Bought.Value, Bought.ExpireTime, State.Quantity(Currency(1)), changes),
+                Is.EqualTo((0L, (DateTimeOffset?)null, 3L, 2)));
+        }
+
+        [Test]
+        public async Task Before_the_clock_syncs_a_counter_reads_its_stored_value_and_lapses_once_it_syncs()
+        {
+            backend.Revision = 6;
+            backend.Counters.Add((33, 1, 9, 6, Time, Later));
+            await LoadedAsync();
+
+            Frame(600);
+
+            Assert.That((Bought.Value, changes), Is.EqualTo((9L, 0)));
+
+            SyncedAt(Now.AddMinutes(5));
+            Frame(1);
+
+            Assert.That((Bought.Value, changes), Is.EqualTo((0L, 1)));
         }
 
         sealed class Weapon
