@@ -14,6 +14,7 @@ namespace Toaba.Editor
     internal static class FunctionsCode
     {
         internal const string Namespace = "GameFunctions";
+        const int Format = 1;
 
         const string Dictionary = "global::System.Collections.Generic.Dictionary";
         const string Indent = "    ";
@@ -49,6 +50,12 @@ namespace Toaba.Editor
 
         public static string Write(JObject description, string source)
         {
+            var format = description.Value<long?>("format");
+            if (format > Format)
+                throw new InvalidOperationException(
+                    $"{source} describes its functions in format {format}, and this version of the SDK reads format {Format}. "
+                    + "Update the Toaba SDK, then generate again.");
+
             var types = (JObject)description["types"];
             var namespaces = new SortedDictionary<string, Node>(StringComparer.Ordinal);
 

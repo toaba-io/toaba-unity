@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
@@ -14,6 +15,7 @@ namespace Toaba.Tests
         //   [Function("buy")] Task<Offer> BuyAsync(string? @event, string itemName, int quantity = 1)
         //   [Function("forget")] static void Forget()
         static readonly JObject Description = JObject.Parse(@"{
+          'format': 1,
           'functions': [
             { 'route': 'buy', 'namespace': 'Shop', 'class': 'Purchases', 'method': 'BuyAsync', 'parameters': [
                 { 'name': 'event', 'field': 'event', 'route': false, 'optional': true, 'type': { 'kind': 'string', 'nullable': true } },
@@ -92,6 +94,17 @@ namespace Toaba.Tests
                 "}",
                 "}")));
             Assert.That(code, Does.Contain("public enum Rarity\n{\nCommon = 1,\nRare = 5,\n}"));
+        }
+
+        [Test]
+        public void A_description_of_a_newer_format_asks_for_a_newer_SDK()
+        {
+            var error = Assert.Throws<InvalidOperationException>(
+                () => FunctionsCode.Write(new JObject { ["format"] = 2 }, "Shop.csproj"));
+
+            Assert.That(error.Message, Is.EqualTo(
+                "Shop.csproj describes its functions in format 2, and this version of the SDK reads format 1. "
+                + "Update the Toaba SDK, then generate again."));
         }
     }
 }
