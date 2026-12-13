@@ -302,6 +302,12 @@ namespace Toaba
             }
         }
 
+        internal async Awaitable<string> SignedInPlayerAsync()
+        {
+            await ready;
+            return session?.PlayerId ?? throw new InvalidOperationException("No player is signed in.");
+        }
+
         internal async Awaitable<Session> FreshSessionAsync()
         {
             await ready;
@@ -403,7 +409,7 @@ namespace Toaba
             pendingEmail = flow == null ? null : new EmailVerification(this, flow.Email, flow);
         }
 
-        T Load<T>(string key) where T : class
+        internal T Load<T>(string key) where T : class
         {
             string saved = null;
             UseStore("read", () => saved = store.Read(key));
@@ -420,7 +426,7 @@ namespace Toaba
             }
         }
 
-        void Save(string key, object value) => UseStore("save", () => store.Write(key, Json.Serialize(value)));
+        internal void Save(string key, object value) => UseStore("save", () => store.Write(key, Json.Serialize(value)));
 
         void Forget(string key) => UseStore("delete", () => store.Delete(key));
 

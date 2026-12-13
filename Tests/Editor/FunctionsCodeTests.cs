@@ -50,12 +50,23 @@ namespace Toaba.Tests
             Assert.That(lines, Does.Contain(
                 "string itemName, string @event = null, int? quantity = null, global::System.Threading.CancellationToken cancellation = default) =>"));
             Assert.That(lines, Does.Contain(
-                "\"buy\", new global::System.Collections.Generic.Dictionary<string, object> { [\"event\"] = @event, [\"item_name\"] = itemName, [\"quantity\"] = quantity }, cancellation);"));
+                "\"buy\", null, new global::System.Collections.Generic.Dictionary<string, object> { [\"event\"] = @event, [\"item_name\"] = itemName, [\"quantity\"] = quantity }, cancellation);"));
             Assert.That(lines, Does.Contain("global::Toaba.Functions.CallAsync("));
-            Assert.That(lines, Does.Contain("\"forget\", null, cancellation);"));
+            Assert.That(lines, Does.Contain("\"forget\", null, null, cancellation);"));
             Assert.That(lines, Does.Contain(
-                "$\"players/{(global::System.Uri.EscapeDataString(playerId))}/offers/{(global::System.Uri.EscapeDataString("
-                + "global::System.Convert.ToString(slot, global::System.Globalization.CultureInfo.InvariantCulture)))}\", null, cancellation);"));
+                "\"players/{playerId}/offers/{slot}\", new global::System.Collections.Generic.Dictionary<string, object> "
+                + "{ [\"playerId\"] = playerId, [\"slot\"] = slot }, null, cancellation);"));
+        }
+
+        [Test]
+        public void Each_function_has_a_matcher_for_resumed_calls()
+        {
+            var lines = Lines();
+
+            Assert.That(lines, Does.Contain("public static bool IsBuy(global::Toaba.ResumedCall call) => call.Is(\"buy\");"));
+            Assert.That(lines, Does.Contain("public static bool IsForget(global::Toaba.ResumedCall call) => call.Is(\"forget\");"));
+            Assert.That(lines, Does.Contain(
+                "public static bool IsOffers(global::Toaba.ResumedCall call) => call.Is(\"players/{playerId}/offers/{slot}\");"));
         }
 
         [Test]

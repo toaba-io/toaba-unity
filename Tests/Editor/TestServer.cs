@@ -30,6 +30,10 @@ namespace Toaba.Tests
             public byte[] Body = Array.Empty<byte>();
             public (string Name, string Value)[] Headers = Array.Empty<(string, string)>();
 
+            public bool Dropped;
+
+            public static Response Drop() => new Response { Dropped = true };
+
             public static Response Text(int status, string body, params (string Name, string Value)[] headers) =>
                 new Response { Status = status, Body = Encoding.UTF8.GetBytes(body), Headers = headers };
         }
@@ -112,6 +116,14 @@ namespace Toaba.Tests
                     lock (answers)
                         answer = answers.Dequeue();
                 var response = context.Response;
+                if (answer.Dropped)
+                {
+                    // Closing before any byte is sent would still send a 200.
+                    response.ContentLength64 = 2;
+                    response.OutputStream.Write(new byte[1], 0, 1);
+                    response.Abort();
+                    continue;
+                }
                 response.StatusCode = answer.Status;
                 foreach (var (name, value) in answer.Headers)
                     response.Headers[name] = value;

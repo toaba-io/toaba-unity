@@ -100,8 +100,6 @@ namespace Toaba.Http
                 using var web = Request(method, path, json, accessToken);
                 if (ifNoneMatch != null)
                     web.SetRequestHeader("If-None-Match", ifNoneMatch);
-                if (extra?.TimeoutSeconds is { } timeout)
-                    web.timeout = timeout;
                 if (extra?.Headers != null)
                     foreach (var header in extra.Headers)
                         web.SetRequestHeader(header.Key, header.Value);
@@ -312,11 +310,10 @@ namespace Toaba.Http
         }
     }
 
-    /// <summary>What one kind of request adds to the usual: headers, a timeout, and a look at each answer's headers.</summary>
+    /// <summary>What one kind of request adds to the usual: headers, and a look at each answer's headers.</summary>
     internal sealed class RequestOptions
     {
         public IReadOnlyDictionary<string, string> Headers;
-        public int? TimeoutSeconds;
         public Action<Func<string, string>> Answered;
     }
 

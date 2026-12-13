@@ -114,29 +114,25 @@ namespace Toaba.Editor
                   + " }";
             var returns = function["returns"] is JObject result ? $"<{TypeName(result, types)}>" : "";
             var method = function.Value<string>("method");
-            return $"public static global::UnityEngine.Awaitable{returns} {(method.EndsWith("Async", StringComparison.Ordinal) ? method : method + "Async")}(\n"
+            var name = method.EndsWith("Async", StringComparison.Ordinal) ? method.Substring(0, method.Length - 5) : method;
+            var route = function.Value<string>("route");
+            return $"public static bool Is{name}(global::Toaba.ResumedCall call) => call.Is(\"{route}\");\n\n"
+                   + $"public static global::UnityEngine.Awaitable{returns} {name}Async(\n"
                    + $"{Indent}{string.Join(", ", declared)}) =>\n"
                    + $"{Indent}global::Toaba.Functions.CallAsync{returns}(\n"
-                   + $"{Indent}{Indent}{Route(function.Value<string>("route"), parameters)}, {body}, cancellation);";
+                   + $"{Indent}{Indent}\"{route}\", {RouteValues(route, parameters)}, {body}, cancellation);";
         }
 
-        // Each {name} segment carries the parameter of that name, escaped.
-        static string Route(string route, List<JObject> parameters)
+        static string RouteValues(string route, List<JObject> parameters)
         {
-            var joined = string.Join("/", route.Split('/').Select(segment =>
+            var values = route.Split('/').Where(segment => segment.StartsWith("{", StringComparison.Ordinal)).Select(segment =>
             {
-                if (!segment.StartsWith("{", StringComparison.Ordinal))
-                    return segment;
-                var parameter = parameters.First(candidate => string.Equals(
-                    candidate.Value<string>("name"), segment.Substring(1, segment.Length - 2), StringComparison.OrdinalIgnoreCase));
-                var value = Identifier(parameter.Value<string>("name"));
-                var text = parameter["type"].Value<string>("kind") == "string"
-                    ? value
-                    : $"global::System.Convert.ToString({value}, global::System.Globalization.CultureInfo.InvariantCulture)";
-                // In parentheses: a colon in an interpolation starts its format.
-                return $"{{(global::System.Uri.EscapeDataString({text}))}}";
-            }));
-            return route.Contains("{") ? $"$\"{joined}\"" : $"\"{joined}\"";
+                var name = segment.Substring(1, segment.Length - 2);
+                var parameter = parameters.First(candidate =>
+                    string.Equals(candidate.Value<string>("name"), name, StringComparison.OrdinalIgnoreCase));
+                return $"[\"{name}\"] = {Identifier(parameter.Value<string>("name"))}";
+            }).ToList();
+            return values.Count == 0 ? "null" : $"new {Dictionary}<string, object> {{ {string.Join(", ", values)} }}";
         }
 
         static string TypeName(JToken type, JObject types, bool nullable = false)

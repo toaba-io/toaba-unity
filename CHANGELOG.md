@@ -7,7 +7,14 @@
 - `Toaba.GameData.Channel` and `Bookmark`: where the loaded game data comes from.
 - `Toaba.GameData.UpdateAsync`: moves to the newest game data at once.
 - `Toaba.Functions.CallAsync`: calls the app's functions as the signed-in player, and starts a game data download when a function read newer data.
-- **Tools → Toaba → Generate Functions Code** builds the functions project set in Project Settings → Toaba and writes a method for each function, with copies of their types, into `Assets/Toaba/Generated/Functions/`.
+  Each call runs its function once, even when the connection drops: the SDK asks again for the answer, and calling again
+  with the same arguments continues a call that got none.
+- `Toaba.Functions.CallAsync(route, routeValues, args, cancellation)`: calls a function by its route, such as
+  `shop/{id}`, with its values filled in and escaped. The generated methods use it.
+- `Toaba.Functions.ResumeAsync`: finishes the calls whose answers the game didn't get, and returns those answers as
+  `ResumedCall`s, with `Name`, `Is`, `Argument`, `Result` and `Error`. Call `ResumeAsync` after sign-in at launch.
+- `ErrorCodes.InsufficientQuantity`.
+- **Tools → Toaba → Generate Functions Code** builds the functions project set in Project Settings → Toaba and writes a method for each function, a matcher for its resumed calls, and copies of their types into `Assets/Toaba/Generated/Functions/`.
 - Generated game data code: typed reads with `All`, `Get`, `TryGet`, `Find` and `TryFind`.
 - Ownable templates implement `IOwnable`, counters are `PlayerCounter` properties, and an ownable
   parameter is a `Ref<IOwnable>`.

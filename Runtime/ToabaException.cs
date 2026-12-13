@@ -46,7 +46,11 @@ namespace Toaba
 
     public static class ErrorCodes
     {
-        /// <summary>No response arrived: no connection, a timeout, or an aborted request.</summary>
+        /// <summary>
+        /// No response arrived: no connection, a timeout, or an aborted request. A function call
+        /// throws it after asking for about two minutes without an answer, or when the signed-in
+        /// player changed; the call stays kept for that player, and its function runs once at most.
+        /// </summary>
         public const string NetworkError = "network_error";
 
         /// <summary>A response the SDK couldn't read, or one without an error code.</summary>
@@ -111,26 +115,27 @@ namespace Toaba
         /// </summary>
         public const string GameDataChanged = "game_data_changed";
 
+        /// <summary>The function removed more of an item than the player has. Nothing the call did is kept.</summary>
+        public const string InsufficientQuantity = "insufficient_quantity";
+
         /// <summary>The function threw an exception. Its log has it.</summary>
         public const string FunctionFailed = "function_failed";
 
         /// <summary>No function serves the name called.</summary>
         public const string FunctionNotFound = "function_not_found";
 
-        /// <summary>The function ran longer than it may and was stopped. It may have done part of its work.</summary>
+        /// <summary>The function ran longer than it may and was stopped.</summary>
         public const string FunctionTimedOut = "function_timed_out";
 
-        /// <summary>The function stopped while running the call. It may have done part of its work.</summary>
+        /// <summary>The function stopped while running the call.</summary>
         public const string FunctionInterrupted = "function_interrupted";
 
-        /// <summary>
-        /// The function couldn't load the game data it read. It may have done part of its work
-        /// before; call again when that is safe.
-        /// </summary>
+        /// <summary>The function couldn't load the game data it read.</summary>
         public const string GameDataUnavailable = "game_data_unavailable";
 
-        // Retried by Toaba.Functions: the call reached no function.
-        internal const string FunctionUnavailable = "function_unavailable";
+        // Asked again by Toaba.Functions with the same key.
+        internal const string IdempotencyKeyInUse = "idempotency_key_in_use";
+        internal const string FunctionConflict = "function_conflict";
 
         // Explained by Tools → Toaba → Generate Game Data Code.
         internal const string Forbidden = "forbidden";
