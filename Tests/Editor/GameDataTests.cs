@@ -218,6 +218,7 @@ namespace Toaba.Tests
             {
                 (409, "insufficient_quantity"), (409, "game_data_changed"), (422, "idempotency_key_reused"),
                 (400, "validation_failed"), (404, "function_not_found"), (500, "function_failed"),
+                (403, "invocation_limit_reached"),
             };
 
             foreach (var (status, code) in finals)

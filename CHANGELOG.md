@@ -14,6 +14,7 @@
 - `Toaba.Functions.ResumeAsync`: finishes the calls whose answers the game didn't get, and returns those answers as
   `ResumedCall`s, with `Name`, `Is`, `Argument`, `Result` and `Error`. Call `ResumeAsync` after sign-in at launch.
 - `ErrorCodes.InsufficientQuantity`.
+- `ErrorCodes.PlayerLimitReached` and `InvocationLimitReached`.
 - **Tools → Toaba → Generate Functions Code** builds the functions project set in Project Settings → Toaba and writes a method for each function, a matcher for its resumed calls, and copies of their types into `Assets/Toaba/Generated/Functions/`.
   Generating functions code refuses a description newer than it reads and asks to update the SDK.
 - Generated game data code: typed reads with `All`, `Get`, `TryGet`, `Find` and `TryFind`.

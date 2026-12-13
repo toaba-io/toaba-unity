@@ -80,6 +80,12 @@ namespace Toaba
         public const string InvalidIdToken = "invalid_id_token";
 
         /// <summary>
+        /// The app's plan takes no new players until its cycle ends or the plan changes. Players who already
+        /// joined sign in as before.
+        /// </summary>
+        public const string PlayerLimitReached = "player_limit_reached";
+
+        /// <summary>
         /// The app's key was refused, or a private bucket was read without a valid token of it:
         /// see <see cref="ContentService.SetBucketToken"/>.
         /// </summary>
@@ -129,6 +135,12 @@ namespace Toaba
 
         /// <summary>The function stopped while running the call.</summary>
         public const string FunctionInterrupted = "function_interrupted";
+
+        /// <summary>
+        /// The app's plan has no function calls left until its cycle ends or the plan changes. The function
+        /// didn't run.
+        /// </summary>
+        public const string InvocationLimitReached = "invocation_limit_reached";
 
         /// <summary>The function couldn't load the game data it read.</summary>
         public const string GameDataUnavailable = "game_data_unavailable";
