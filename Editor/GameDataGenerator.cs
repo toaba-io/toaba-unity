@@ -122,11 +122,11 @@ namespace Toaba.Editor
             return toaba?.Code switch
             {
                 ErrorCodes.NotFound when Bookmark == null =>
-                    $"{GameDataService.NoGameData(PlayersService.MainChannel)} Deploy the catalog first, or set a bookmark in {Settings}.",
+                    $"Channel {PlayersService.MainChannel} serves no game data yet. Deploy game data in the dashboard, or set a bookmark in {Settings}.",
                 ErrorCodes.NotFound =>
-                    $"Bookmark {Bookmark} has no deploy. Deploy the catalog to it first, or set another bookmark in {Settings}.",
+                    $"Bookmark {Bookmark} has no deploy yet. Deploy game data to it in the dashboard, or set another bookmark in {Settings}.",
                 ErrorCodes.NamesClash =>
-                    "Some names in the catalog become the same name in C#. Rename one of each, deploy, and generate again:\n"
+                    "Some names in the game data become the same name in C#. Rename one of each, deploy, and generate again:\n"
                     + string.Join("\n", (toaba.Body?["clashes"] as JArray)?.Select(clash => "- " + clash) ?? Enumerable.Empty<string>()),
                 ErrorCodes.ValidationFailed when toaba.FieldErrors.TryGetValue("namespace", out var messages) =>
                     $"The namespace {Namespace} was refused: {string.Join(", ", messages)}. Change it under Game data in {Settings}.",

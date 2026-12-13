@@ -175,7 +175,7 @@ namespace Toaba.Tests
         {
             var cases = new (int Status, string Body, string Expected)[]
             {
-                (404, "{\"error\":\"not_found\"}", "Bookmark production has no deploy. Deploy the catalog to it first"),
+                (404, "{\"error\":\"not_found\"}", "Bookmark production has no deploy yet. Deploy game data to it in the dashboard"),
                 (400, "{\"error\":\"names_clash\",\"clashes\":[\"\\\"MaxHp\\\" from template 1 \\\"max_hp\\\", template 2 \\\"MaxHp\\\"\"]}",
                     "Rename one of each, deploy, and generate again:\n- \"MaxHp\" from template 1 \"max_hp\", template 2 \"MaxHp\""),
                 (400, "{\"error\":\"validation_failed\",\"errors\":{\"namespace\":[\"starts with a digit\"]}}",
@@ -198,7 +198,7 @@ namespace Toaba.Tests
             server.Answer(404, "{\"error\":\"not_found\"}");
             var fromMain = Generator(null);
             var none = await Expect.Throws<ToabaException>(async () => await fromMain.GenerateAsync(folder));
-            Assert.That(fromMain.Explain(none), Does.Contain("The app serves no game data yet."));
+            Assert.That(fromMain.Explain(none), Does.Contain("Channel main serves no game data yet. Deploy game data in the dashboard"));
 
             server.Dispose();
             var offline = await Expect.Throws<ToabaException>(async () => await generator.GenerateAsync(folder));
