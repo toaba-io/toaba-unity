@@ -1,0 +1,206 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Toaba.Http;
+using UnityEngine;
+using UnityEngine.Scripting;
+
+namespace Toaba
+{
+    internal sealed class StateService
+    {
+        const string Path = "/v1/state/players/me";
+        const string PageSize = "1000";
+
+        readonly PlayersService players;
+        readonly Action<string> log;
+        readonly SharedTask<bool> loading;
+        readonly SharedTask<bool> catchingUp;
+        volatile StateSnapshot snapshot;
+        string owner;
+        int generation;
+        long told;
+        bool following;
+
+        public bool IsLoaded => snapshot != null;
+
+        public event Action Changed;
+
+        internal StateSnapshot Snapshot => snapshot
+            ?? throw new ToabaException(ErrorCodes.StateNotLoaded, "The player's state isn't loaded: await Toaba.State.LoadAsync() first.");
+
+        internal StateService(PlayersService players, AppLifecycle lifecycle = null, Action<string> log = null)
+        {
+            this.players = players;
+            this.log = log ?? Debug.LogWarning;
+            loading = new SharedTask<bool>(LoadOnceAsync, keepSuccess: true);
+            catchingUp = new SharedTask<bool>(CatchUpOnceAsync);
+            players.SessionChanged += () =>
+            {
+                if (!following || owner == players.PlayerId)
+                    return;
+                if (owner != null)
+                    Clear();
+                if (players.IsSignedIn)
+                    LoadInBackground();
+            };
+            if (lifecycle != null)
+                lifecycle.Resumed += () =>
+                {
+                    if (snapshot is { } held)
+                        CatchUpInBackground(async () => await CatchUpAsync(held.Player, await RevisionAsync()));
+                    else if (following && players.IsSignedIn)
+                        LoadInBackground();
+                };
+        }
+
+        /// <summary>
+        /// Loads the signed-in player's items and counters. Call it once, after sign-in at launch:
+        /// from then on a function call returns once the game holds what it changed, the state
+        /// catches up with changes made elsewhere when the app returns to the foreground, and the
+        /// state of a player who signs in next is loaded in place of the last one's. Awaiting it
+        /// after a sign-in joins a load under way and throws its error.
+        /// </summary>
+        /// <exception cref="ToabaException"><c>network_error</c> when the state couldn't be read.</exception>
+        /// <exception cref="InvalidOperationException">When no player is signed in.</exception>
+        public async Awaitable LoadAsync(CancellationToken cancellation = default) => await loading.RunAsync(cancellation);
+
+        internal Task AnsweredAsync(string player, string revision) =>
+            long.TryParse(revision, NumberStyles.None, CultureInfo.InvariantCulture, out var answered) && snapshot?.Player == player
+                ? CatchUpInBackgroundAsync(() => CatchUpAsync(player, answered))
+                : Task.CompletedTask;
+
+        async Task<bool> LoadOnceAsync()
+        {
+            var player = await players.SignedInPlayerAsync();
+            var start = generation;
+            owner = player;
+            following = true;
+            var revision = await RevisionAsync();
+            var (items, counters) = await ListsAsync(0);
+            if (!Current(start, player))
+                throw new ToabaException(ErrorCodes.NetworkError, "The player changed before their state was loaded.");
+            Adopt(new StateSnapshot(player).With(revision, items, counters));
+            return true;
+        }
+
+        async Task CatchUpAsync(string player, long revision)
+        {
+            while (snapshot is { } held && held.Player == player && revision > held.Revision)
+            {
+                told = Math.Max(told, revision);
+                await catchingUp.RunAsync();
+            }
+        }
+
+        async Task<bool> CatchUpOnceAsync()
+        {
+            var held = snapshot;
+            var start = generation;
+            var revision = told;
+            var (items, counters) = await ListsAsync(held.Revision);
+            if (Current(start, held.Player))
+                Adopt(held.With(revision, items, counters));
+            return true;
+        }
+
+        bool Current(int start, string player) => start == generation && players.PlayerId == player;
+
+        void Adopt(StateSnapshot next)
+        {
+            snapshot = next;
+            Events.Raise(Changed);
+        }
+
+        void Clear()
+        {
+            var held = snapshot != null;
+            generation++;
+            snapshot = null;
+            owner = null;
+            told = 0;
+            loading.Forget();
+            if (held)
+                Events.Raise(Changed);
+        }
+
+        void LoadInBackground() => SharedTask.RunInBackground(() => loading.RunAsync());
+
+        async void CatchUpInBackground(Func<Task> catchUp) => await CatchUpInBackgroundAsync(catchUp);
+
+        async Task CatchUpInBackgroundAsync(Func<Task> catchUp)
+        {
+            try
+            {
+                await catchUp();
+            }
+            catch (Exception error)
+            {
+                log($"The player's state couldn't catch up ({error.Message}). It catches up at the next function call or when the app returns to the foreground.");
+            }
+        }
+
+        async Task<long> RevisionAsync() =>
+            (await players.SendAuthorizedAsync("GET", Path, null, CancellationToken.None)).Data<StateRow>().Revision;
+
+        async Task<(List<ItemRow>, List<CounterRow>)> ListsAsync(long after)
+        {
+            var items = ListAsync<ItemRow>("items", after);
+            var counters = ListAsync<CounterRow>("counters", after);
+            await Task.WhenAll(items, counters);
+            return (items.Result, counters.Result);
+        }
+
+        async Task<List<T>> ListAsync<T>(string list, long after)
+        {
+            var rows = new List<T>();
+            var token = "";
+            do
+            {
+                var query = new[]
+                {
+                    ("page_size", PageSize),
+                    ("filter", after > 0 ? "state_revision > " + after.ToString(CultureInfo.InvariantCulture) : ""),
+                    ("page_token", token),
+                }.Where(parameter => parameter.Item2 != "");
+                var page = (await players.SendAuthorizedAsync(
+                    "GET", $"{Path}/{list}?{ApiClient.QueryString(query)}", null, CancellationToken.None)).Body<Page<T>>();
+                rows.AddRange(page.Data);
+                token = page.NextPageToken ?? "";
+            } while (token != "");
+            return rows;
+        }
+    }
+
+    [Preserve]
+    internal sealed class StateRow
+    {
+        public long Revision;
+    }
+
+    [Preserve]
+    internal sealed class ItemRow
+    {
+        public long Id;
+        public long Quantity;
+    }
+
+    [Preserve]
+    internal sealed class CounterRow
+    {
+        public long Counter;
+        public long Subject;
+        public long Value;
+        public DateTimeOffset? UpdateTime;
+    }
+
+    [Preserve]
+    internal sealed class Page<T>
+    {
+        public T[] Data = Array.Empty<T>();
+        public string NextPageToken;
+    }
+}

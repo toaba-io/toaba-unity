@@ -62,9 +62,6 @@ namespace Toaba.Tests
             return downloaded.Task;
         }
 
-        static async Task<bool> Done(Task<bool> task) =>
-            await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(10))) == task;
-
         // Points staging at bookmark next-release, which serves hero Aria II.
         void StagingDeployed()
         {
@@ -172,7 +169,7 @@ namespace Toaba.Tests
         }
 
         FunctionsService Service(Func<TimeSpan, CancellationToken, Awaitable> wait, Func<double> realtime = null) =>
-            new FunctionsService(new ApiClient("pk_test", backend.Server.Url, wait, realtime), players, () => gameData);
+            new FunctionsService(new ApiClient("pk_test", backend.Server.Url, wait, realtime), players, () => gameData, () => null);
 
         static Awaitable Never(TimeSpan wait, CancellationToken cancellation) => new AwaitableCompletionSource().Awaitable;
 
@@ -551,7 +548,7 @@ namespace Toaba.Tests
             var error = await Expect.Throws<ToabaException>(async () => await Functions.CallAsync("shop/buy"));
 
             Assert.That(error.Code, Is.EqualTo(ErrorCodes.GameDataChanged));
-            Assert.That(await Done(update), Is.True);
+            Assert.That(await Expect.Done(update), Is.True);
             Assert.That(await GameData.UpdateAsync(), Is.True);
             Assert.That(Keys(), Is.EqualTo(new[] { "Aria II" }));
         }
@@ -575,7 +572,7 @@ namespace Toaba.Tests
             backend.PlayerChannel = "staging";
             await players.SignInAnonymouslyAsync();
             backend.Functions = _ => TestServer.Response.Text(200, "{}");
-            var functions = new FunctionsService(backend.Api(waits), players, () => gameData, warnings.Add);
+            var functions = new FunctionsService(backend.Api(waits), players, () => gameData, () => null, warnings.Add);
 
             await functions.CallAsync("hello");
             await functions.CallAsync("hello");
@@ -608,7 +605,7 @@ namespace Toaba.Tests
             backend.PlayerChannel = "staging";
             await players.SignInAnonymouslyAsync();
 
-            Assert.That(await Done(update), Is.True);
+            Assert.That(await Expect.Done(update), Is.True);
             Assert.That((GameData.Channel, gameData.HasUpdate), Is.EqualTo(("main", true)));
             Assert.That(Keys(), Is.EqualTo(new[] { "Aria" }));
             Assert.That(await GameData.ApplyAsync(), Is.True);
@@ -642,7 +639,7 @@ namespace Toaba.Tests
             var update = NextUpdate();
             await players.SignOutAsync();
 
-            Assert.That(await Done(update), Is.True);
+            Assert.That(await Expect.Done(update), Is.True);
             Assert.That(await GameData.ApplyAsync(), Is.True);
             Assert.That((GameData.Channel, GameData.Bookmark), Is.EqualTo(("main", "production")));
             Assert.That(Keys(), Is.EqualTo(new[] { "Aria" }));
@@ -926,7 +923,7 @@ namespace Toaba.Tests
             lifecycle.Changed(false);
             lifecycle.Changed(true);
 
-            Assert.That(await Done(update), Is.True);
+            Assert.That(await Expect.Done(update), Is.True);
             Assert.That(backend.ChannelRequests(), Has.Length.EqualTo(1));
             Assert.That(await gameData.ApplyAsync(), Is.True);
             Assert.That(Keys(), Is.EqualTo(new[] { "Aria II" }));

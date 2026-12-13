@@ -20,5 +20,8 @@ namespace Toaba.Tests
             Assert.Fail($"Expected {typeof(T).Name}");
             return null;
         }
+
+        /// <summary>Whether the task completes within ten seconds.</summary>
+        public static async Task<bool> Done(Task task) => await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(10))) == task;
     }
 }

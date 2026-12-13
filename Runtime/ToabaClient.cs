@@ -18,6 +18,7 @@ namespace Toaba
         ContentService content;
         GameDataService gameData;
         FunctionsService functions;
+        StateService state;
 
         public string AppId { get; }
 
@@ -41,7 +42,13 @@ namespace Toaba
             set => gameData = value;
         }
 
-        public FunctionsService Functions => functions ??= new FunctionsService(api, Players, () => gameData);
+        public FunctionsService Functions => functions ??= new FunctionsService(api, Players, () => gameData, () => state);
+
+        internal StateService State
+        {
+            get => state ??= new StateService(Players, Lifecycle);
+            set => state = value;
+        }
 
         // One for the services, while the game plays.
         AppLifecycle Lifecycle => lifecycle ??= Application.isPlaying ? AppLifecycle.Create() : null;

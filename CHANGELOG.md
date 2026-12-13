@@ -13,7 +13,11 @@
   `shop/{id}`, with its values filled in and escaped. The generated methods use it.
 - `Toaba.Functions.ResumeAsync`: finishes the calls whose answers the game didn't get, and returns those answers as
   `ResumedCall`s, with `Name`, `Is`, `Argument`, `Result` and `Error`. Call `ResumeAsync` after sign-in at launch.
-- `ErrorCodes.InsufficientQuantity`.
+- `Toaba.State`: the signed-in player's items and counters, held in memory, read with `Quantity`, `Counter` and
+  `Owned`. Call `LoadAsync` once after sign-in: a function call then returns once the state holds what the function
+  changed, the state catches up with changes made elsewhere when the app returns to the foreground, signing out clears
+  it, and the next player's is loaded in its place. `Changed` is raised when the state is loaded, changes or is cleared.
+- `ErrorCodes.InsufficientQuantity` and `StateNotLoaded`.
 - `ErrorCodes.PlayerLimitReached` and `InvocationLimitReached`.
 - **Tools → Toaba → Generate Functions Code** builds the functions project set in Project Settings → Toaba and writes a method for each function, a matcher for its resumed calls, and copies of their types into `Assets/Toaba/Generated/Functions/`.
   Generating functions code refuses a description newer than it reads and asks to update the SDK.

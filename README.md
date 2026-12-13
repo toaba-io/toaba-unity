@@ -1,7 +1,7 @@
 # Toaba for Unity
 
 The Unity SDK for [Toaba](https://toaba.io), the platform for live games: player sign-in,
-server time, game data, content downloads and Addressables. It requires Unity 6 or later.
+server time, game data, functions, the player's state, content downloads and Addressables. It requires Unity 6 or later.
 
 ## Install
 

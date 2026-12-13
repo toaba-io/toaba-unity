@@ -2,24 +2,50 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using Toaba.Http;
 
 namespace Toaba.Tests
 {
     /// <summary>
     /// Toaba's game data API for app_1: the bookmark each channel serves and the files by hash. It
-    /// also signs players in, with the channel set.
+    /// also signs players in, with the channel set, and serves the player's state.
     /// </summary>
     internal sealed class GameDataBackend : ObjectBackend
     {
         public const string Channels = "/v1/game_data/apps/app_1/channels/";
         public const string Files = "/v1/game_data/apps/app_1/files/";
         public const string DeployTime = "2026-11-15T10:42:07.120000Z";
+        public const string StatePath = "/v1/state/players/me";
 
         readonly Dictionary<string, object> bookmarks = new Dictionary<string, object>();
 
         /// <summary>The channel the next deploy is served to, and its bookmark.</summary>
         public (string Channel, string Bookmark) Target = ("main", "production");
+
+        /// <summary>The player the next sign-ins and refreshes are for.</summary>
+        public string PlayerId = "pl_1";
+
+        /// <summary>The revision of the player's state.</summary>
+        public long Revision;
+
+        /// <summary>The player's items, in the order Toaba lists them.</summary>
+        public List<(long Id, long Quantity, long Revision)> Items { get; } = new List<(long, long, long)>();
+
+        /// <summary>The player's counters, in the order Toaba lists them.</summary>
+        public List<(long Counter, long Subject, long Value, long Revision, string UpdateTime)> Counters { get; } =
+            new List<(long, long, long, long, string)>();
+
+        const int StatePageRows = 2;
+
+        /// <summary>The list, items or counters, that answers 503, or null for none.</summary>
+        public string FailingList;
+
+        /// <summary>When set, a list request is answered as it reaches Toaba, once this completes.</summary>
+        public TaskCompletionSource<bool> ListHeld;
+
+        /// <summary>Completes when a list request is held.</summary>
+        public TaskCompletionSource<bool> ListAsked { get; } = new TaskCompletionSource<bool>();
 
         /// <summary>The channel in the access tokens of the next sign-ins and refreshes, or null for none.</summary>
         public string PlayerChannel;
@@ -96,11 +122,42 @@ namespace Toaba.Tests
         public TestServer.Request[] ChannelRequests(string channel = "main") =>
             Server.Requests.Where(request => request.Path == Channels + channel).ToArray();
 
-        static string AccessToken(string channel)
+        public TestServer.Request[] StateRequests() =>
+            Server.Requests.Where(request => request.Path.StartsWith(StatePath)).ToArray();
+
+        string AccessToken(string channel)
         {
             string Part(object value) => Crypto.Base64Url(Encoding.UTF8.GetBytes(Json.Serialize(value)));
             var attributes = channel == null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["channel"] = channel };
-            return $"{Part(new { Alg = "EdDSA" })}.{Part(new { Sub = "pl_1", Attributes = attributes })}.c2ln";
+            return $"{Part(new { Alg = "EdDSA" })}.{Part(new { Sub = PlayerId, Attributes = attributes })}.c2ln";
+        }
+
+        // A page of the rows after the filter's revision, from the row the page token numbers.
+        TestServer.Response Page(TestServer.Request request, string list, IEnumerable<(object Row, long Revision)> rows)
+        {
+            var answer = Listed(request, list, rows);
+            if (ListHeld != null)
+            {
+                ListAsked.TrySetResult(true);
+                ListHeld.Task.Wait();
+            }
+            return answer;
+        }
+
+        TestServer.Response Listed(TestServer.Request request, string list, IEnumerable<(object Row, long Revision)> rows)
+        {
+            if (FailingList == list)
+                return TestServer.Response.Text(503, "{\"error\":\"service_unavailable\"}");
+            var query = ApiClient.ParseQuery(request.Target);
+            var after = query["filter"] is { } filter ? long.Parse(filter.Substring("state_revision > ".Length)) : 0;
+            var start = int.Parse(query["page_token"] ?? "0");
+            var listed = rows.Where(row => row.Revision > after).Select(row => row.Row).ToList();
+            var end = Math.Min(start + StatePageRows, listed.Count);
+            return TestServer.Response.Text(200, Json.Serialize(new
+            {
+                Data = listed.Skip(start).Take(end - start),
+                NextPageToken = end < listed.Count ? end.ToString() : "",
+            }));
         }
 
         string StoreJson(object file) => Store(Encoding.UTF8.GetBytes(Json.Serialize(file)));
@@ -114,7 +171,7 @@ namespace Toaba.Tests
                 {
                     Data = new
                     {
-                        PlayerId = "pl_1",
+                        PlayerId,
                         AccessToken = AccessToken(PlayerChannel),
                         RefreshToken = "rt_" + Guid.NewGuid().ToString("N"),
                         AccessTokenTtlSeconds = TokenSeconds,
@@ -122,6 +179,13 @@ namespace Toaba.Tests
                 }));
             if (path.StartsWith("/v1/functions/"))
                 return Functions(request);
+            if (path == StatePath)
+                return TestServer.Response.Text(200, Json.Serialize(new { Data = new { Revision } }));
+            if (path == StatePath + "/items")
+                return Page(request, "items", Items.Select(item => ((object)new { item.Id, item.Quantity }, item.Revision)));
+            if (path == StatePath + "/counters")
+                return Page(request, "counters", Counters.Select(counter =>
+                    ((object)new { counter.Counter, counter.Subject, counter.Value, counter.UpdateTime }, counter.Revision)));
             if (path.StartsWith(Channels))
             {
                 var channel = path.Substring(Channels.Length);

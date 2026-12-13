@@ -121,6 +121,9 @@ namespace Toaba
         /// </summary>
         public const string GameDataChanged = "game_data_changed";
 
+        /// <summary>The player's state was read before <see cref="State.LoadAsync"/> completed.</summary>
+        public const string StateNotLoaded = "state_not_loaded";
+
         /// <summary>The function removed more of an item than the player has. Nothing the call did is kept.</summary>
         public const string InsufficientQuantity = "insufficient_quantity";
 

@@ -16,11 +16,13 @@ namespace Toaba
         const double AskingSeconds = 120;
         const long KeptSeconds = 23 * 60 * 60;
         const string GameDataHeader = "X-Toaba-Game-Data";
+        const string StateHeader = "X-Toaba-State-Revision";
         const string KeyHeader = "Idempotency-Key";
 
         readonly ApiClient api;
         readonly PlayersService players;
         readonly Func<GameDataService> gameData;
+        readonly Func<StateService> state;
         readonly Action<string> log;
         readonly bool development;
         readonly HashSet<string> sending = new HashSet<string>();
@@ -29,11 +31,14 @@ namespace Toaba
         static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
         /// <param name="gameData">The game data service, if the game uses one.</param>
-        internal FunctionsService(ApiClient api, PlayersService players, Func<GameDataService> gameData, Action<string> log = null)
+        /// <param name="state">The player's state, if the game uses it.</param>
+        internal FunctionsService(
+            ApiClient api, PlayersService players, Func<GameDataService> gameData, Func<StateService> state, Action<string> log = null)
         {
             this.api = api;
             this.players = players;
             this.gameData = gameData;
+            this.state = state;
             this.log = log ?? Debug.LogWarning;
             development = Debug.isDebugBuild;
         }
@@ -46,7 +51,10 @@ namespace Toaba
         /// drops: the SDK asks again, for up to about two minutes, and gets the same answer. If a call
         /// ends without an answer, call it again with the same arguments: the function still runs once,
         /// and you get its answer. Cancelling stops the waiting, not the function: call again, or
-        /// <see cref="ResumeAsync"/>, to get its answer.
+        /// <see cref="ResumeAsync"/>, to get its answer. When the player's <see cref="State"/> is
+        /// loaded, the call returns after the state has caught up with what the function changed; if
+        /// catching up fails, the call still returns, and the state catches up at the next call or
+        /// when the app returns to the foreground.
         /// </summary>
         /// <exception cref="ToabaException">
         /// The function's own error code, or <c>insufficient_quantity</c>, <c>game_data_changed</c>,
@@ -180,11 +188,11 @@ namespace Toaba
         async Awaitable<ApiResponse> AskAsync(string player, PendingCall call, double askingSeconds, CancellationToken cancellation)
         {
             var data = gameData();
+            var held = state();
             WarnOnOtherChannel(data);
             var headers = new Dictionary<string, string> { [KeyHeader] = call.Key };
             if (data?.Current?.ManifestSha256 is { } loaded)
                 headers[GameDataHeader] = loaded;
-            var request = new RequestOptions { Headers = headers, Answered = header => data?.Answered(header(GameDataHeader)) };
             var path = "/v1/functions/" + call.Name.TrimStart('/');
             var body = call.Body == null ? null : new JRaw(call.Body);
             var start = api.Realtime;
@@ -192,6 +200,16 @@ namespace Toaba
             {
                 if (players.PlayerId != player)
                     throw new ToabaException(ErrorCodes.NetworkError, "The player changed before the call was answered.");
+                string revision = null;
+                var request = new RequestOptions
+                {
+                    Headers = headers,
+                    Answered = header =>
+                    {
+                        data?.Answered(header(GameDataHeader));
+                        revision = header(StateHeader);
+                    },
+                };
                 try
                 {
                     return await players.SendAuthorizedAsync("POST", path, body, cancellation, request);
@@ -202,6 +220,11 @@ namespace Toaba
                     if (api.Realtime - start + wait.TotalSeconds > askingSeconds)
                         throw;
                     await api.WaitAsync(wait, cancellation);
+                }
+                finally
+                {
+                    if (held != null)
+                        await held.AnsweredAsync(player, revision);
                 }
             }
         }
