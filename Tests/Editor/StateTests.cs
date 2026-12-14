@@ -35,6 +35,7 @@ namespace Toaba.Tests
             store = new MemoryStore();
             warnings = new List<string>();
             seconds = 1000;
+            changes = 0;
             GameDataSchema_.Register_(definitionsSha256: backend.Definitions);
             Launch();
         }
