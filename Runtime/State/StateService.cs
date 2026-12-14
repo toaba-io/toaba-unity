@@ -91,7 +91,7 @@ namespace Toaba
             var (items, counters, records) = await ListsAsync(0);
             if (!Current(start, player))
                 throw new ToabaException(ErrorCodes.NetworkError, "The player changed before their state was loaded.");
-            Adopt(new StateSnapshot(player).With(revision, items, counters, records));
+            Adopt(new StateSnapshot(player).With(revision, items, counters, records, log));
             return true;
         }
 
@@ -111,7 +111,7 @@ namespace Toaba
             var revision = told;
             var (items, counters, records) = await ListsAsync(held.Revision);
             if (Current(start, held.Player))
-                Adopt(held.With(revision, items, counters, records));
+                Adopt(held.With(revision, items, counters, records, log));
             return true;
         }
 

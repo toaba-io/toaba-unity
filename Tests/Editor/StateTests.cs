@@ -273,6 +273,46 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task A_records_wrong_typed_values_warn_once_each_time_it_changes_and_missing_required_ones_dont()
+        {
+            const string owned = "Player data of template OwnedUnit (31), record \"a\": parameter ";
+            const string preferences = "Player data of template Preferences (32): parameter ";
+            backend.Revision = 3;
+            backend.Records.AddRange(new[]
+            {
+                (31L, "a", Values(
+                    ("l3v3l0id", "high"),
+                    ("g3a4r0id", Values(("g1s2t3a4", Values(("b5n4m3q2", "full"))), ("g1w2r3t4", 1), ("g1l2v3l4", new[] { 1 })))), 2L, Created, Created),
+                (31L, "b", Values(("u4n1t0id", 1)), 3L, Created, Created),
+                (32L, "", Values(("m0u5i0id", "loud")), 3L, Created, Created),
+            });
+            await LoadedAsync(RecordsSignedInAsync);
+
+            Assert.That(warnings, Is.Empty);
+            State.All<Generated.OwnedUnit>();
+            State.Find<Generated.OwnedUnit>("a");
+            State.Get<Generated.Preferences>();
+            State.Get<Generated.Preferences>();
+
+            var read = new[]
+            {
+                owned + "l3v3l0id holds a text where a 32-bit integer was expected.",
+                owned + "g3a4r0id.g1s2t3a4.b5n4m3q2 holds a text where a 32-bit integer was expected.",
+                preferences + "m0u5i0id holds a text where a boolean was expected.",
+            };
+            Assert.That(warnings, Is.EqualTo(read));
+
+            backend.Revision = 4;
+            backend.Records[0] = (31, "a", Values(("u4n1t0id", 1), ("l3v3l0id", "max")), 4, Created, Time);
+            Answer("4");
+            await Functions.CallAsync("shop/buy");
+            State.All<Generated.OwnedUnit>();
+            State.Get<Generated.Preferences>();
+
+            Assert.That(warnings, Is.EqualTo(read.Append(owned + "l3v3l0id holds a text where a 32-bit integer was expected.")));
+        }
+
+        [Test]
         public async Task Records_and_their_list_stay_the_same_instances_until_a_record_of_their_template_changes()
         {
             backend.Revision = 3;

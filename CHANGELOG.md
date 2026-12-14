@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Reading a player record logs a warning when a value has the wrong type.
+- `ErrorCodes.RecordLimitExceeded`; `NotFound` also covers a function's `Find`.
+
 ## 0.4.0
 
 - `Toaba.State.All`, `Find`, `TryFind` and `Get` read the player's records of player data templates.

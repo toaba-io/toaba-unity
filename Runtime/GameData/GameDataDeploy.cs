@@ -62,10 +62,7 @@ namespace Toaba
                 if (!logged.Add((template, path, parameterId)))
                     return;
             var name = Table(template)?.Type.Label ?? template.ToString();
-            var parameter = path == null ? parameterId : path + "." + parameterId;
-            log?.Invoke(held == null
-                ? $"Game data of template {name}, instance {instance}: parameter {parameter} is required and has no value."
-                : $"Game data of template {name}, instance {instance}: parameter {parameter} holds {held} where {expected} was expected.");
+            log?.Invoke($"Game data of template {name}, instance {instance}: {GameDataRow.Problem(path, parameterId, expected, held)}.");
         }
     }
 }

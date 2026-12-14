@@ -57,9 +57,10 @@ namespace Toaba
         /// when the app returns to the foreground.
         /// </summary>
         /// <exception cref="ToabaException">
-        /// The function's own error code, or <c>insufficient_quantity</c>, <c>game_data_changed</c>,
-        /// <c>validation_failed</c>, <c>function_failed</c>, <c>function_not_found</c> or
-        /// <c>invocation_limit_reached</c>; <c>network_error</c> after two minutes without an answer.
+        /// The function's own error code, or <c>insufficient_quantity</c>, <c>not_found</c>,
+        /// <c>record_limit_exceeded</c>, <c>game_data_changed</c>, <c>validation_failed</c>,
+        /// <c>function_failed</c>, <c>function_not_found</c> or <c>invocation_limit_reached</c>;
+        /// <c>network_error</c> after two minutes without an answer.
         /// </exception>
         /// <exception cref="InvalidOperationException">When no player is signed in.</exception>
         public Awaitable<T> CallAsync<T>(string name, object args = null, CancellationToken cancellation = default) =>

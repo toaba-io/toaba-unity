@@ -86,13 +86,14 @@ namespace Toaba
         }
 
         public StateSnapshot With(
-            long revision, IReadOnlyCollection<ItemRow> items, IReadOnlyCollection<CounterRow> rows, IReadOnlyCollection<RecordRow> changed) =>
+            long revision, IReadOnlyCollection<ItemRow> items, IReadOnlyCollection<CounterRow> rows, IReadOnlyCollection<RecordRow> changed,
+            Action<string> log) =>
             new StateSnapshot(
                 Player,
                 revision,
                 Merged(quantities, items, item => (item.Id, item.Quantity)),
                 Merged(counters, rows, row => (new PlayerCounter(row.Counter, row.Subject), new Counter(row.Value, row.UpdateTime, row.ExpireTime))),
-                Merged(records, changed),
+                Merged(records, changed, log),
                 Now,
                 items.Count == 0 ? owned : null,
                 Kept(read, changed));
@@ -120,7 +121,7 @@ namespace Toaba
         }
 
         static IReadOnlyDictionary<(long Template, string Key), StoredRecord> Merged(
-            IReadOnlyDictionary<(long Template, string Key), StoredRecord> held, IReadOnlyCollection<RecordRow> rows)
+            IReadOnlyDictionary<(long Template, string Key), StoredRecord> held, IReadOnlyCollection<RecordRow> rows, Action<string> log)
         {
             if (rows.Count == 0)
                 return held;
@@ -131,7 +132,7 @@ namespace Toaba
                     merged.Remove((row.Template, row.Key));
                 else
                     merged[(row.Template, row.Key)] = new StoredRecord(
-                        GameDataReader.ReadRecord(row.Template, row.Data, interning), row.CreateTime, row.UpdateTime);
+                        GameDataReader.ReadRecord(row.Template, row.Data, interning), row.CreateTime, row.UpdateTime, log);
             return merged;
         }
     }
@@ -142,19 +143,24 @@ namespace Toaba
         readonly GameDataRow row;
         readonly DateTimeOffset? createTime;
         readonly DateTimeOffset? updateTime;
+        readonly Action<string> log;
         PlayerData read;
 
-        public StoredRecord(GameDataRow row, DateTimeOffset? createTime, DateTimeOffset? updateTime)
+        public StoredRecord(GameDataRow row, DateTimeOffset? createTime, DateTimeOffset? updateTime, Action<string> log)
         {
             this.row = row;
             this.createTime = createTime;
             this.updateTime = updateTime;
+            this.log = log;
         }
 
         public T Read<T>(GameDataType type, string key) where T : PlayerData
         {
             if (read is T held)
                 return held;
+            row.Log = log;
+            row.TemplateName = type.Name;
+            row.Key = key;
             var record = (T)type.ReadRecord(row);
             if (record is PlayerRecord keyed)
                 keyed.Key = key;

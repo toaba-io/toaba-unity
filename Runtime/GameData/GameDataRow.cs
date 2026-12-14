@@ -23,6 +23,11 @@ namespace Toaba
         /// <summary>The deploy the row belongs to, where its references resolve and its reads warn; null for none.</summary>
         internal GameDataDeploy Deploy { get; }
 
+        // A player's record's: where its reads of a value of another type warn, its template's name and its key.
+        internal Action<string> Log;
+        internal string TemplateName;
+        internal string Key;
+
         internal GameDataRow(long template, GameDataDeploy deploy, GameDataRow instance, string path)
         {
             this.template = template;
@@ -55,7 +60,24 @@ namespace Toaba
             return value;
         }
 
-        internal void Warn(string parameterId, string expected, string held) =>
-            Deploy?.Warn(template, (instance ?? this).Number, path, parameterId, expected, held);
+        internal void Warn(string parameterId, string expected, string held)
+        {
+            var owner = instance ?? this;
+            if (Deploy != null)
+                Deploy.Warn(template, owner.Number, path, parameterId, expected, held);
+            else if (owner.Log != null && held != null)
+            {
+                var record = owner.Key == "" ? "" : $", record \"{owner.Key}\"";
+                owner.Log($"Player data of template {owner.TemplateName} ({template}){record}: {Problem(path, parameterId, expected, held)}.");
+            }
+        }
+
+        internal static string Problem(string path, string parameterId, string expected, string held)
+        {
+            var parameter = path == null ? parameterId : path + "." + parameterId;
+            return held == null
+                ? $"parameter {parameter} is required and has no value"
+                : $"parameter {parameter} holds {held} where {expected} was expected";
+        }
     }
 }

@@ -92,8 +92,9 @@ namespace Toaba
         public const string Unauthenticated = "unauthenticated";
 
         /// <summary>
-        /// The content's environment, bucket, tag or file doesn't exist, or the player's channel
-        /// serves no game data yet.
+        /// The content's environment, bucket, tag or file doesn't exist, the player's channel serves
+        /// no game data yet, or a function found no record of the player's with the key it looked for.
+        /// Nothing that function call did is kept.
         /// </summary>
         public const string NotFound = "not_found";
 
@@ -126,6 +127,12 @@ namespace Toaba
 
         /// <summary>The function removed more of an item than the player has. Nothing the call did is kept.</summary>
         public const string InsufficientQuantity = "insufficient_quantity";
+
+        /// <summary>
+        /// The function would put a record, or the player's records, over a limit. Nothing the call did
+        /// is kept, and it fails until the player has fewer or smaller records.
+        /// </summary>
+        public const string RecordLimitExceeded = "record_limit_exceeded";
 
         /// <summary>The function threw an exception. Its log has it.</summary>
         public const string FunctionFailed = "function_failed";
