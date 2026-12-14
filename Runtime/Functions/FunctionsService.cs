@@ -17,6 +17,7 @@ namespace Toaba
         const long KeptSeconds = 23 * 60 * 60;
         const string GameDataHeader = "X-Toaba-Game-Data";
         const string StateHeader = "X-Toaba-State-Revision";
+        const string ChangedHeader = "X-Toaba-State-Changed";
         const string KeyHeader = "Idempotency-Key";
 
         readonly ApiClient api;
@@ -202,6 +203,7 @@ namespace Toaba
                 if (players.PlayerId != player)
                     throw new ToabaException(ErrorCodes.NetworkError, "The player changed before the call was answered.");
                 string revision = null;
+                string changed = null;
                 var request = new RequestOptions
                 {
                     Headers = headers,
@@ -209,6 +211,7 @@ namespace Toaba
                     {
                         data?.Answered(header(GameDataHeader));
                         revision = header(StateHeader);
+                        changed = header(ChangedHeader);
                     },
                 };
                 try
@@ -225,7 +228,7 @@ namespace Toaba
                 finally
                 {
                     if (held != null)
-                        await held.AnsweredAsync(player, revision);
+                        await held.AnsweredAsync(player, revision, changed);
                 }
             }
         }

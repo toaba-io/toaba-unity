@@ -4,6 +4,7 @@
 
 - Reading a player record logs a warning when a value has the wrong type.
 - `ErrorCodes.RecordLimitExceeded`; `NotFound` also covers a function's `Find`.
+- A function call reads again only the items, counters or records it changed before it returns.
 
 ## 0.4.0
 

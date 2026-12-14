@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Toaba.Tests
 {
@@ -31,6 +32,9 @@ namespace Toaba.Tests
             public (string Name, string Value)[] Headers = Array.Empty<(string, string)>();
 
             public bool Dropped;
+
+            /// <summary>When set, the response is sent once this completes, and other requests are answered meanwhile.</summary>
+            public Task After;
 
             public static Response Drop() => new Response { Dropped = true };
 
@@ -115,22 +119,29 @@ namespace Toaba.Tests
                 else
                     lock (answers)
                         answer = answers.Dequeue();
-                var response = context.Response;
-                if (answer.Dropped)
-                {
-                    // Closing before any byte is sent would still send a 200.
-                    response.ContentLength64 = 2;
-                    response.OutputStream.Write(new byte[1], 0, 1);
-                    response.Abort();
-                    continue;
-                }
-                response.StatusCode = answer.Status;
-                foreach (var (name, value) in answer.Headers)
-                    response.Headers[name] = value;
-                response.ContentLength64 = answer.Body.Length;
-                response.OutputStream.Write(answer.Body, 0, answer.Body.Length);
-                response.Close();
+                if (answer.After == null)
+                    Send(context.Response, answer);
+                else
+                    answer.After.ContinueWith(_ => Send(context.Response, answer));
             }
+        }
+
+        static void Send(HttpListenerResponse response, Response answer)
+        {
+            if (answer.Dropped)
+            {
+                // Closing before any byte is sent would still send a 200.
+                response.ContentLength64 = 2;
+                response.OutputStream.Write(new byte[1], 0, 1);
+                response.Abort();
+                return;
+            }
+            response.StatusCode = answer.Status;
+            foreach (var (name, value) in answer.Headers)
+                response.Headers[name] = value;
+            response.ContentLength64 = answer.Body.Length;
+            response.OutputStream.Write(answer.Body, 0, answer.Body.Length);
+            response.Close();
         }
 
         static int FreePort()

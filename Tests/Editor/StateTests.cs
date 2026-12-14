@@ -15,6 +15,7 @@ namespace Toaba.Tests
     public class StateTests
     {
         const string RevisionHeader = "X-Toaba-State-Revision";
+        const string ChangedHeader = "X-Toaba-State-Changed";
         const string Time = "2026-12-06T09:58:30.114210Z";
         const string Later = "2026-12-06T10:01:00Z";
         const string Created = "2026-12-01T09:12:45.201337Z";
@@ -103,9 +104,10 @@ namespace Toaba.Tests
 
         static Currency Currency(long number) => GameData.Get<Currency>(number);
 
-        void Answer(string revision) => backend.Functions = _ => revision == null
-            ? TestServer.Response.Text(200, "{\"title\":\"Sword\"}")
-            : TestServer.Response.Text(200, "{\"title\":\"Sword\"}", (RevisionHeader, revision));
+        void Answer(string revision, string changed = null) => backend.Functions = _ => TestServer.Response.Text(200, "{\"title\":\"Sword\"}",
+            new[] { (RevisionHeader, revision), (ChangedHeader, changed) }.Where(header => header.Item2 != null).ToArray());
+
+        int[] ListRequests() => new[] { Listed("items").Length, Listed("counters").Length, Listed("records").Length };
 
         TestServer.Request[] Listed(string list) =>
             backend.StateRequests().Where(request => request.Path == StatePath + "/" + list).ToArray();
@@ -126,6 +128,15 @@ namespace Toaba.Tests
         static async Task<T> Run<T>(Func<Awaitable<T>> call) => await call();
 
         static async Task Run(Func<Awaitable> call) => await call();
+
+        // Registers the generated code with player data, loads game data with unit 1 and currency 2, and signs in.
+        async Task CurrencyAndRecordsSignedInAsync()
+        {
+            Generated.GameDataSchema_.Register_();
+            backend.Deploy("change_1", (3, 0, new[] { Instance(1) }), (8, 0, new[] { Instance(2) }));
+            await GameData.LoadAsync();
+            await players.SignInAnonymouslyAsync();
+        }
 
         // Holds the next list requests at Toaba until the returned source completes.
         TaskCompletionSource<bool> HoldLists() => backend.ListHeld = new TaskCompletionSource<bool>();
@@ -375,6 +386,79 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task An_answer_one_revision_ahead_reads_again_only_the_lists_it_names()
+        {
+            backend.Revision = 3;
+            backend.Items.Add((2, 10, 3));
+            backend.Counters.Add((11, 2, 4, 3, Time, null));
+            backend.Records.Add((31, "a", Values(("u4n1t0id", 1)), 3, Created, Created));
+            await LoadedAsync(CurrencyAndRecordsSignedInAsync);
+            var gold = GameData.Get<Generated.Currency>(2);
+            var units = State.All<Generated.OwnedUnit>();
+            backend.Revision = 4;
+            backend.Items[0] = (2, 7, 4);
+            Answer("4", "items");
+
+            await Functions.CallAsync("shop/buy");
+
+            Assert.That(ListRequests(), Is.EqualTo(new[] { 1, 0, 0 }));
+            Assert.That((State.Quantity(gold), State.Counter(gold.BoughtToday).Value), Is.EqualTo((7L, 4L)));
+            Assert.That(State.All<Generated.OwnedUnit>(), Is.SameAs(units));
+            Assert.That((state.Snapshot.Revision, changes), Is.EqualTo((4L, 1)));
+        }
+
+        [Test]
+        public async Task An_answer_reads_again_only_the_lists_it_names_one_revision_ahead_and_all_three_otherwise()
+        {
+            backend.Revision = 3;
+            await LoadedAsync();
+
+            foreach (var (revision, changed, requests) in new[]
+            {
+                ("5", "items", new[] { 1, 1, 1 }),
+                ("6", "items, stock", new[] { 1, 1, 1 }),
+                ("7", "items, records", new[] { 1, 0, 1 }),
+            })
+            {
+                backend.Server.ClearRequests();
+                backend.Revision = long.Parse(revision);
+                Answer(revision, changed);
+                await Functions.CallAsync("shop/buy");
+
+                Assert.That(ListRequests(), Is.EqualTo(requests));
+                Assert.That(state.Snapshot.Revision, Is.EqualTo(backend.Revision));
+            }
+        }
+
+        [Test]
+        public async Task An_answer_two_revisions_ahead_during_a_narrow_read_reads_its_own_lists_after_it()
+        {
+            backend.Revision = 3;
+            await LoadedAsync(CurrencyAndRecordsSignedInAsync);
+            var gold = GameData.Get<Generated.Currency>(2);
+            backend.Revision = 4;
+            backend.Items.Add((2, 7, 4));
+            Answer("4", "items");
+            var deferred = backend.ListDeferred = new TaskCompletionSource<bool>();
+
+            var first = Run(() => Functions.CallAsync("shop/buy"));
+            await backend.ListAsked.Task;
+            backend.Revision = 5;
+            backend.Records.Add((31, "a", Values(("u4n1t0id", 1)), 5, Created, Created));
+            Answer("5", "records");
+            var second = Run(() => Functions.CallAsync("shop/sell"));
+            await Task.Delay(200);
+            backend.ListDeferred = null;
+            deferred.SetResult(true);
+            await first;
+            await second;
+
+            Assert.That(ListRequests(), Is.EqualTo(new[] { 1, 0, 1 }));
+            Assert.That((State.Quantity(gold), State.Find<Generated.OwnedUnit>("a").Key), Is.EqualTo((7L, "a")));
+            Assert.That(state.Snapshot.Revision, Is.EqualTo(5L));
+        }
+
+        [Test]
         public async Task An_answer_not_ahead_of_the_state_held_or_without_a_revision_sends_no_request()
         {
             backend.Revision = 5;
@@ -499,7 +583,8 @@ namespace Toaba.Tests
             await first;
             await second;
 
-            Assert.That((Listed("items").Length, Listed("counters").Length, changes), Is.EqualTo((1, 1, 1)));
+            Assert.That(ListRequests(), Is.EqualTo(new[] { 1, 1, 1 }));
+            Assert.That(changes, Is.EqualTo(1));
         }
 
         [Test]

@@ -48,7 +48,10 @@ namespace Toaba.Tests
         /// <summary>When set, a list request is answered as it reaches Toaba, once this completes.</summary>
         public TaskCompletionSource<bool> ListHeld;
 
-        /// <summary>Completes when a list request is held.</summary>
+        /// <summary>When set, a list request is answered once this completes, and other requests meanwhile.</summary>
+        public TaskCompletionSource<bool> ListDeferred;
+
+        /// <summary>Completes when a list request is held or deferred.</summary>
         public TaskCompletionSource<bool> ListAsked { get; } = new TaskCompletionSource<bool>();
 
         /// <summary>The channel in the access tokens of the next sign-ins and refreshes, or null for none.</summary>
@@ -144,6 +147,11 @@ namespace Toaba.Tests
         TestServer.Response Page(TestServer.Request request, string list, IEnumerable<(object Row, long Revision)> rows)
         {
             var answer = Listed(request, list, rows);
+            if (ListDeferred != null)
+            {
+                answer.After = ListDeferred.Task;
+                ListAsked.TrySetResult(true);
+            }
             if (ListHeld != null)
             {
                 ListAsked.TrySetResult(true);

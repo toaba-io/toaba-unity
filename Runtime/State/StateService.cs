@@ -15,6 +15,10 @@ namespace Toaba
     {
         const string Path = "/v1/state/players/me";
         const string PageSize = "1000";
+        const string Items = "items";
+        const string Counters = "counters";
+        const string Records = "records";
+        static readonly string[] Lists = { Items, Counters, Records };
 
         readonly PlayersService players;
         readonly ClockService clock;
@@ -24,7 +28,7 @@ namespace Toaba
         volatile StateSnapshot snapshot;
         string owner;
         int generation;
-        long told;
+        (long Revision, string[] Lists) told;
         bool following;
         DateTimeOffset? nextLapse;
 
@@ -76,10 +80,13 @@ namespace Toaba
         /// <exception cref="InvalidOperationException">When no player is signed in.</exception>
         public async Awaitable LoadAsync(CancellationToken cancellation = default) => await loading.RunAsync(cancellation);
 
-        internal Task AnsweredAsync(string player, string revision) =>
+        internal Task AnsweredAsync(string player, string revision, string changed) =>
             long.TryParse(revision, NumberStyles.None, CultureInfo.InvariantCulture, out var answered) && snapshot?.Player == player
-                ? CatchUpInBackgroundAsync(() => CatchUpAsync(player, answered))
+                ? CatchUpInBackgroundAsync(() => CatchUpAsync(player, answered, Named(changed)))
                 : Task.CompletedTask;
+
+        static string[] Named(string changed) =>
+            changed?.Split(',').Select(name => name.Trim()).ToArray() is { } names && names.All(Lists.Contains) ? names : null;
 
         async Task<bool> LoadOnceAsync()
         {
@@ -95,11 +102,12 @@ namespace Toaba
             return true;
         }
 
-        async Task CatchUpAsync(string player, long revision)
+        async Task CatchUpAsync(string player, long revision, string[] lists = null)
         {
             while (snapshot is { } held && held.Player == player && revision > held.Revision)
             {
-                told = Math.Max(told, revision);
+                if (revision > told.Revision)
+                    told = (revision, lists);
                 await catchingUp.RunAsync();
             }
         }
@@ -108,8 +116,8 @@ namespace Toaba
         {
             var held = snapshot;
             var start = generation;
-            var revision = told;
-            var (items, counters, records) = await ListsAsync(held.Revision);
+            var (revision, lists) = told;
+            var (items, counters, records) = await ListsAsync(held.Revision, revision == held.Revision + 1 ? lists : null);
             if (Current(start, held.Player))
                 Adopt(held.With(revision, items, counters, records, log));
             return true;
@@ -143,7 +151,7 @@ namespace Toaba
             generation++;
             Hold(null);
             owner = null;
-            told = 0;
+            told = default;
             loading.Forget();
             if (held)
                 Events.Raise(Changed);
@@ -168,18 +176,20 @@ namespace Toaba
         async Task<long> RevisionAsync() =>
             (await players.SendAuthorizedAsync("GET", Path, null, CancellationToken.None)).Data<StateRow>().Revision;
 
-        async Task<(List<ItemRow>, List<CounterRow>, List<RecordRow>)> ListsAsync(long after)
+        async Task<(List<ItemRow>, List<CounterRow>, List<RecordRow>)> ListsAsync(long after, string[] lists = null)
         {
-            var items = ListAsync<ItemRow>("items", after);
-            var counters = ListAsync<CounterRow>("counters", after);
-            var records = ListAsync<RecordRow>("records", after);
+            var items = ListAsync<ItemRow>(Items, after, lists);
+            var counters = ListAsync<CounterRow>(Counters, after, lists);
+            var records = ListAsync<RecordRow>(Records, after, lists);
             await Task.WhenAll(items, counters, records);
             return (items.Result, counters.Result, records.Result);
         }
 
-        async Task<List<T>> ListAsync<T>(string list, long after)
+        async Task<List<T>> ListAsync<T>(string list, long after, string[] lists)
         {
             var rows = new List<T>();
+            if (lists?.Contains(list) == false)
+                return rows;
             var token = "";
             do
             {
