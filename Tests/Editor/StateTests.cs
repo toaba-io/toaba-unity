@@ -8,6 +8,7 @@ using Toaba.Http;
 using Toaba.Tests.GameDefinitions;
 using UnityEngine;
 using static Toaba.Tests.GameDataBackend;
+using Generated = GameDefinitions;
 
 namespace Toaba.Tests
 {
@@ -16,6 +17,7 @@ namespace Toaba.Tests
         const string RevisionHeader = "X-Toaba-State-Revision";
         const string Time = "2026-12-06T09:58:30.114210Z";
         const string Later = "2026-12-06T10:01:00Z";
+        const string Created = "2026-12-01T09:12:45.201337Z";
         static readonly DateTimeOffset Now = new DateTimeOffset(2026, 12, 6, 10, 0, 0, TimeSpan.Zero);
 
         GameDataBackend backend;
@@ -72,6 +74,15 @@ namespace Toaba.Tests
             await players.SignInAnonymouslyAsync();
         }
 
+        // Registers the generated code with player data, loads game data with units 1 and 2, and signs in.
+        async Task RecordsSignedInAsync()
+        {
+            Generated.GameDataSchema_.Register_();
+            backend.Deploy("change_1", (3, 0, new[] { Instance(1), Instance(2) }));
+            await GameData.LoadAsync();
+            await players.SignInAnonymouslyAsync();
+        }
+
         void Frame(double passed)
         {
             seconds += passed;
@@ -82,9 +93,9 @@ namespace Toaba.Tests
 
         Counter Bought => State.Counter(Currency(1).BoughtToday);
 
-        async Task LoadedAsync()
+        async Task LoadedAsync(Func<Task> signIn = null)
         {
-            await SignedInAsync();
+            await (signIn ?? SignedInAsync)();
             await State.LoadAsync();
             backend.Server.ClearRequests();
             changes = 0;
@@ -130,16 +141,20 @@ namespace Toaba.Tests
         }
 
         [Test]
-        public async Task Loading_reads_every_page_of_both_lists_at_the_revision_the_state_has()
+        public async Task Loading_reads_every_page_of_each_list_at_the_revision_the_state_has()
         {
             backend.Revision = 7;
             backend.Items.AddRange(new[] { (2L, 0L, 5L), (3L, 4L, 6L), (1L, 500L, 7L) });
             backend.Counters.AddRange(new[] { (33L, 1L, 9L, 6L, Time, Later), (33L, 3L, 2L, 7L, Time, null), (32L, 0L, 1L, 7L, Time, null) });
+            backend.Records.AddRange(new[]
+            {
+                (40L, "a", Values(("x", 1)), 5L, Created, Time), (40L, "b", Values(), 6L, Created, Time), (41L, "", Values(), 7L, Created, Time),
+            });
             await SignedInAsync();
 
             await State.LoadAsync();
 
-            foreach (var pages in new[] { Listed("items"), Listed("counters") })
+            foreach (var pages in new[] { Listed("items"), Listed("counters"), Listed("records") })
             {
                 Assert.That(pages.Select(page => Query(page, "page_token")), Is.EqualTo(new[] { null, "2" }));
                 Assert.That(pages.Select(page => (Query(page, "page_size"), Query(page, "filter"))), Is.All.EqualTo(("1000", (string)null)));
@@ -157,6 +172,7 @@ namespace Toaba.Tests
             Assert.That(State.Owned<Currency>().Select(currency => currency.Number), Is.EqualTo(new[] { 1L, 3L }));
             Assert.That(State.Owned<Currency>(), Is.SameAs(State.Owned<Currency>()));
             Assert.That(State.Owned<Shard>(), Is.Empty);
+            Assert.Throws<InvalidOperationException>(() => State.All<Generated.OwnedUnit>());
         }
 
         [Test]
@@ -167,10 +183,134 @@ namespace Toaba.Tests
                 () => State.Quantity(new Currency()),
                 () => State.Counter(new PlayerCounter(33, 1)),
                 () => State.Owned<Currency>(),
+                () => State.All<Generated.OwnedUnit>(),
+                () => State.Find<Generated.OwnedUnit>("a"),
+                () => State.Get<Generated.Preferences>(),
             };
 
             foreach (var read in reads)
                 Assert.That(Assert.Throws<ToabaException>(read).Code, Is.EqualTo(ErrorCodes.StateNotLoaded));
+            Assert.That(State.TryFind<Generated.OwnedUnit>("a", out _), Is.False);
+        }
+
+        [Test]
+        public async Task Records_read_into_their_generated_classes_by_key_and_unknown_templates_are_left_out()
+        {
+            backend.Revision = 4;
+            backend.Records.AddRange(new[]
+            {
+                (31L, "b", Values(
+                    ("u4n1t0id", 1),
+                    ("l3v3l0id", 7),
+                    ("b0o5t0id", new[] { Values(("b5n4m3q2", 30)) }),
+                    ("g3a4r0id", Values(("g1u2n3i4", 2), ("g1r2a3r4", "r4r3r4r3"), ("g1l2v3l4", new[] { 1, 2 })))), 4L, Created, Time),
+                (99L, "a0", Values(("u4n1t0id", 1)), 4L, Created, Time),
+                (31L, "a", Values(("u4n1t0id", 2)), 3L, Created, Created),
+            });
+            await RecordsSignedInAsync();
+
+            await State.LoadAsync();
+
+            var all = State.All<Generated.OwnedUnit>();
+            Assert.That(all.Select(unit => unit.Key), Is.EqualTo(new[] { "a", "b" }));
+            Assert.That(State.All<Generated.OwnedUnit>(), Is.SameAs(all));
+            var (a, b) = (all[0], all[1]);
+            Assert.That((a.Unit.Value.Number, a.Level, a.Boosts.Count, a.Gear, a.Key_), Is.EqualTo((2L, 1, 0, (Generated.Gear)null, (string)null)));
+            Assert.That((a.CreateTime, a.UpdateTime), Is.EqualTo(((DateTimeOffset?)DateTimeOffset.Parse(Created), (DateTimeOffset?)DateTimeOffset.Parse(Created))));
+            Assert.That((b.Unit.Value.Number, b.Level, b.UpdateTime), Is.EqualTo((1L, 7, (DateTimeOffset?)DateTimeOffset.Parse(Time))));
+            Assert.That(b.Boosts.Select(boost => boost.Hp), Is.EqualTo(new[] { 30 }));
+            Assert.That((b.Gear.Unit.Value.Number, b.Gear.Rarity, b.Gear.Stats.Hp, b.Gear.Write_), Is.EqualTo((2L, Generated.Rarity.Rare, 0, 0)));
+            Assert.That(b.Gear.Levels, Is.EqualTo(new[] { 1, 2 }));
+            Assert.That(State.Find<Generated.OwnedUnit>("b"), Is.SameAs(b));
+            Assert.That((State.TryFind<Generated.OwnedUnit>("a", out var found), found), Is.EqualTo((true, a)));
+            Assert.That((State.TryFind<Generated.OwnedUnit>("a0", out found), found), Is.EqualTo((false, (Generated.OwnedUnit)null)));
+            Assert.That(Assert.Throws<ToabaException>(() => State.Find<Generated.OwnedUnit>("a0")).Code, Is.EqualTo(ErrorCodes.NotFound));
+        }
+
+        [Test]
+        public async Task A_catch_up_changes_adds_and_deletes_records_and_raises_Changed()
+        {
+            backend.Revision = 3;
+            backend.Records.AddRange(new[]
+            {
+                (31L, "a", Values(("u4n1t0id", 1)), 2L, Created, Created),
+                (31L, "b", Values(("u4n1t0id", 2)), 3L, Created, Created),
+            });
+            await LoadedAsync(RecordsSignedInAsync);
+            var before = State.All<Generated.OwnedUnit>();
+            backend.Revision = 5;
+            backend.Records[0] = (31, "a", Values(("u4n1t0id", 1), ("l3v3l0id", 3)), 4, Created, Time);
+            backend.Records[1] = (31, "b", null, 5, Created, Time);
+            backend.Records.Add((31, "c", Values(("u4n1t0id", 2)), 5, Time, Time));
+            Answer("5");
+
+            await Functions.CallAsync("shop/buy");
+
+            Assert.That(State.All<Generated.OwnedUnit>().Select(unit => (unit.Key, unit.Level)), Is.EqualTo(new[] { ("a", 3), ("c", 1) }));
+            Assert.That(State.Find<Generated.OwnedUnit>("a").UpdateTime, Is.EqualTo(DateTimeOffset.Parse(Time)));
+            Assert.That(before.Select(unit => (unit.Key, unit.Level)), Is.EqualTo(new[] { ("a", 1), ("b", 1) }));
+            Assert.That((state.Snapshot.Revision, changes), Is.EqualTo((5L, 1)));
+            Assert.That(Query(Listed("records").Last(), "filter"), Is.EqualTo("state_revision > 3"));
+        }
+
+        [Test]
+        public async Task A_singleton_reads_its_defaults_until_the_player_has_it()
+        {
+            backend.Revision = 1;
+            await LoadedAsync(RecordsSignedInAsync);
+            var absent = State.Get<Generated.Preferences>();
+            backend.Revision = 2;
+            backend.Records.Add((32, "", Values(("m0u5i0id", false), ("p1t2a3g4", new[] { "fast" })), 2, Created, Time));
+            Answer("2");
+
+            await Functions.CallAsync("shop/buy");
+
+            var stored = State.Get<Generated.Preferences>();
+            Assert.That((absent.Music, absent.Language, absent.Tags.Count, absent.CreateTime), Is.EqualTo((true, "en", 0, (DateTimeOffset?)null)));
+            Assert.That((stored.Music, stored.Language, stored.Gear, stored.CreateTime),
+                Is.EqualTo((false, "en", (Generated.Gear)null, (DateTimeOffset?)DateTimeOffset.Parse(Created))));
+            Assert.That(stored.Tags, Is.EqualTo(new[] { "fast" }));
+        }
+
+        [Test]
+        public async Task Records_and_their_list_stay_the_same_instances_until_a_record_of_their_template_changes()
+        {
+            backend.Revision = 3;
+            backend.Records.AddRange(new[]
+            {
+                (31L, "a", Values(("u4n1t0id", 1)), 2L, Created, Created),
+                (31L, "b", Values(("u4n1t0id", 2)), 3L, Created, Created),
+            });
+            await LoadedAsync(RecordsSignedInAsync);
+            var first = State.All<Generated.OwnedUnit>();
+            var preferences = State.Get<Generated.Preferences>();
+
+            backend.Revision = 4;
+            backend.Items.Add((1, 3, 4));
+            Answer("4");
+            await Functions.CallAsync("shop/buy");
+
+            Assert.That(State.All<Generated.OwnedUnit>(), Is.SameAs(first));
+            Assert.That(State.Get<Generated.Preferences>(), Is.SameAs(preferences));
+
+            backend.Revision = 5;
+            backend.Records.Add((32, "", Values(("m0u5i0id", false)), 5, Created, Created));
+            Answer("5");
+            await Functions.CallAsync("shop/buy");
+
+            Assert.That(State.All<Generated.OwnedUnit>(), Is.SameAs(first));
+            Assert.That(State.Get<Generated.Preferences>(), Is.Not.SameAs(preferences));
+
+            backend.Revision = 6;
+            backend.Records[1] = (31, "b", Values(("u4n1t0id", 2), ("l3v3l0id", 4)), 6, Created, Time);
+            Answer("6");
+            await Functions.CallAsync("shop/buy");
+
+            var second = State.All<Generated.OwnedUnit>();
+            Assert.That(second, Is.Not.SameAs(first));
+            Assert.That((second[0], second[1].Level), Is.EqualTo((first[0], 4)));
+            Assert.That(second[1], Is.Not.SameAs(first[1]));
+            Assert.That(State.Find<Generated.OwnedUnit>("a"), Is.SameAs(first[0]));
         }
 
         [Test]

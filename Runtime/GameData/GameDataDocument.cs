@@ -18,8 +18,6 @@ namespace Toaba
     {
     }
 
-    /// <summary>A component's values inside an instance, read by generated game data code.</summary>
-    public abstract class GameDataComponent
-    {
-    }
+    /// <summary>A component's values inside an instance or a player's record, read by generated code.</summary>
+    public abstract record GameDataComponent;
 }

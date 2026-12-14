@@ -10,14 +10,20 @@ namespace Toaba.Tests.GameDefinitions
         Rare = 2,
     }
 
-    public sealed partial class Stats : global::Toaba.GameDataComponent
+    public sealed partial record Stats : global::Toaba.GameDataComponent
     {
         public int Hp { get; private set; }
 
-        internal static Stats Read(global::Toaba.GameDataRow row) => row is null ? null : new Stats
+        public Stats()
         {
-            Hp = row.Required("b5n4m3q2").Integer() ?? 0,
-        };
+        }
+
+        Stats(global::Toaba.GameDataRow row)
+        {
+            Hp = row.Required("b5n4m3q2").Integer() ?? 0;
+        }
+
+        internal static Stats Read(global::Toaba.GameDataRow row) => row is null ? null : new Stats(row);
     }
 
     public sealed partial class Hero : global::Toaba.GameDataDocument

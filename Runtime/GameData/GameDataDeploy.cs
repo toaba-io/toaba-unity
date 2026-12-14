@@ -20,7 +20,8 @@ namespace Toaba
         public GameDataDeploy(GameDataRegistration schema, Action<string> log)
         {
             foreach (var type in schema?.Types ?? Array.Empty<GameDataType>())
-                byTemplate[type.Template] = byType[type.Type] = type.NewTable();
+                if (type.NewTable() is { } table)
+                    byTemplate[type.Template] = byType[type.Type] = table;
             documents = byType
                 .Where(entry => entry.Value is IGameDataDocuments)
                 .SelectMany(entry => entry.Key.GetInterfaces().Prepend(entry.Key).Select(key => (Key: key, Table: (IGameDataDocuments)entry.Value)))

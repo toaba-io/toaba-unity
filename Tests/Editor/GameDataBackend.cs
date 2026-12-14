@@ -36,9 +36,13 @@ namespace Toaba.Tests
         public List<(long Counter, long Subject, long Value, long Revision, string UpdateTime, string ExpireTime)> Counters { get; } =
             new List<(long, long, long, long, string, string)>();
 
+        /// <summary>The player's records, in the order Toaba lists them; a deleted one has no data.</summary>
+        public List<(long Template, string Key, Dictionary<string, object> Data, long Revision, string CreateTime, string UpdateTime)> Records { get; } =
+            new List<(long, string, Dictionary<string, object>, long, string, string)>();
+
         const int StatePageRows = 2;
 
-        /// <summary>The list, items or counters, that answers 503, or null for none.</summary>
+        /// <summary>The list, items, counters or records, that answers 503, or null for none.</summary>
         public string FailingList;
 
         /// <summary>When set, a list request is answered as it reaches Toaba, once this completes.</summary>
@@ -78,14 +82,18 @@ namespace Toaba.Tests
         /// <summary>The definitions hash of every deploy.</summary>
         public string Definitions => Sha256(Json.Serialize(new { Format }));
 
-        /// <summary>An instance: its number and its values by parameter ID.</summary>
-        public static Dictionary<string, object> Instance(long id, params (string Id, object Value)[] values)
+        /// <summary>Values by parameter ID.</summary>
+        public static Dictionary<string, object> Values(params (string Id, object Value)[] values)
         {
-            var instance = new Dictionary<string, object> { ["id"] = id };
+            var held = new Dictionary<string, object>();
             foreach (var (parameter, value) in values)
-                instance[parameter] = value;
-            return instance;
+                held[parameter] = value;
+            return held;
         }
+
+        /// <summary>An instance: its number and its values by parameter ID.</summary>
+        public static Dictionary<string, object> Instance(long id, params (string Id, object Value)[] values) =>
+            Values(values.Prepend(("id", (object)id)).ToArray());
 
         /// <summary>Points the target's bookmark at a new deploy of the parts given, and returns its manifest's hash.</summary>
         public string Deploy(string change, params (long Template, int Part, Dictionary<string, object>[] Instances)[] parts)
@@ -186,6 +194,9 @@ namespace Toaba.Tests
             if (path == StatePath + "/counters")
                 return Page(request, "counters", Counters.Select(counter =>
                     ((object)new { counter.Counter, counter.Subject, counter.Value, counter.UpdateTime, counter.ExpireTime }, counter.Revision)));
+            if (path == StatePath + "/records")
+                return Page(request, "records", Records.Select(record =>
+                    ((object)new { record.Template, record.Key, record.Data, record.CreateTime, record.UpdateTime }, record.Revision)));
             if (path.StartsWith(Channels))
             {
                 var channel = path.Substring(Channels.Length);

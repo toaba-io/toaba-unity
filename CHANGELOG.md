@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- `Toaba.State.All`, `Find`, `TryFind` and `Get` read the player's records of player data templates.
+- Records load and catch up with the state, and raise `Changed` as items and counters do.
+- A reference in a record resolves in the game data in use.
+- Breaking: regenerate your game data code. Code generated before 0.4.0 fails to compile with "Only records may inherit from records".
+
 ## 0.3.0
 
 - `Counter.ExpireTime`: when the counter resets to 0.

@@ -4,6 +4,7 @@ using System.IO;
 using System.Numerics;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Toaba
 {
@@ -57,14 +58,28 @@ namespace Toaba
         public static async Task ReadPartAsync(
             TextReader text, long template, int part, GameDataDeploy deploy, List<GameDataRow> rows, Interning interning = null)
         {
+            interning ??= new Interning();
+            var reader = new JsonTextReader(text)
+            {
+                DateParseHandling = DateParseHandling.None,
+                FloatParseHandling = FloatParseHandling.Double,
+                PropertyNameTable = interning.Names,
+            };
             try
             {
-                await new PartReader(text, template, part, deploy, interning ?? new Interning()).ReadAsync(rows);
+                await new PartReader(reader, template, part, deploy, interning).ReadAsync(rows);
             }
             catch (JsonException)
             {
                 throw GameDataManifest.Unreadable();
             }
+        }
+
+        /// <summary>A player's record of a template: its values by parameter ID, as an instance's are.</summary>
+        public static GameDataRow ReadRecord(long template, JObject data, Interning interning)
+        {
+            using var reader = data.CreateReader();
+            return new PartReader(reader, template, 0, null, interning).Record();
         }
 
         static bool InOrder(List<GameDataRow> rows)
@@ -126,24 +141,19 @@ namespace Toaba
             }
         }
 
-        // Reads a part as it streams, keeping only each value.
+        // Reads a part as it streams, or a player's record, keeping only each value.
         sealed class PartReader
         {
-            readonly JsonTextReader reader;
+            readonly JsonReader reader;
             readonly long template;
             readonly int part;
             readonly GameDataDeploy deploy;
             readonly Interning interning;
             readonly List<Scratch> scratch = new List<Scratch>(); // one per nesting depth
 
-            public PartReader(TextReader text, long template, int part, GameDataDeploy deploy, Interning interning)
+            public PartReader(JsonReader reader, long template, int part, GameDataDeploy deploy, Interning interning)
             {
-                reader = new JsonTextReader(text)
-                {
-                    DateParseHandling = DateParseHandling.None,
-                    FloatParseHandling = FloatParseHandling.Double,
-                    PropertyNameTable = interning.Names,
-                };
+                this.reader = reader;
                 this.template = template;
                 this.part = part;
                 this.deploy = deploy;
@@ -200,14 +210,20 @@ namespace Toaba
                 while (Next() != JsonToken.EndArray)
                 {
                     Expect(reader.TokenType, JsonToken.StartObject);
-                    rows.Add(Row(null, null, 0));
+                    rows.Add(Row(null, null, 0, true));
                     if (++read % RowsBetweenPauses == 0)
                         await Threads.Pause();
                 }
             }
 
-            // An instance's row when instance is null, otherwise a component's.
-            GameDataRow Row(GameDataRow instance, string path, int depth)
+            public GameDataRow Record()
+            {
+                Expect(Next(), JsonToken.StartObject);
+                return Row(null, null, 0, false);
+            }
+
+            // An instance's or a record's row when instance is null, otherwise a component's.
+            GameDataRow Row(GameDataRow instance, string path, int depth, bool numbered)
             {
                 if (scratch.Count == depth)
                     scratch.Add(new Scratch());
@@ -219,12 +235,12 @@ namespace Toaba
                 {
                     var id = (string)reader.Value; // held once by the name table
                     Next();
-                    if (instance == null && id == "id")
+                    if (numbered && id == "id")
                         number = Integer();
                     else if (Value(instance ?? row, path, id, depth) is { } value)
                         values.Add(id, value);
                 }
-                if (instance == null && number == null)
+                if (numbered && number == null)
                     throw GameDataManifest.Unreadable();
                 values.Sort();
                 var held = new object[values.Count];
@@ -248,7 +264,7 @@ namespace Toaba
                     case JsonToken.Null:
                         return null;
                     case JsonToken.StartObject:
-                        return Row(instance, parent == null ? id : interning.ComponentPath(parent, id), depth + 1);
+                        return Row(instance, parent == null ? id : interning.ComponentPath(parent, id), depth + 1, false);
                     case JsonToken.StartArray:
                         var items = new List<object>();
                         while (Next() != JsonToken.EndArray)

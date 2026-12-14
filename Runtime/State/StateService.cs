@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
 using Toaba.Http;
 using UnityEngine;
 using UnityEngine.Scripting;
@@ -65,7 +66,7 @@ namespace Toaba
         }
 
         /// <summary>
-        /// Loads the signed-in player's items and counters. Call it once, after sign-in at launch:
+        /// Loads the signed-in player's items, counters and records. Call it once, after sign-in at launch:
         /// from then on a function call returns once the game holds what it changed, the state
         /// catches up with changes made elsewhere when the app returns to the foreground, and the
         /// state of a player who signs in next is loaded in place of the last one's. Awaiting it
@@ -87,10 +88,10 @@ namespace Toaba
             owner = player;
             following = true;
             var revision = await RevisionAsync();
-            var (items, counters) = await ListsAsync(0);
+            var (items, counters, records) = await ListsAsync(0);
             if (!Current(start, player))
                 throw new ToabaException(ErrorCodes.NetworkError, "The player changed before their state was loaded.");
-            Adopt(new StateSnapshot(player).With(revision, items, counters));
+            Adopt(new StateSnapshot(player).With(revision, items, counters, records));
             return true;
         }
 
@@ -108,9 +109,9 @@ namespace Toaba
             var held = snapshot;
             var start = generation;
             var revision = told;
-            var (items, counters) = await ListsAsync(held.Revision);
+            var (items, counters, records) = await ListsAsync(held.Revision);
             if (Current(start, held.Player))
-                Adopt(held.With(revision, items, counters));
+                Adopt(held.With(revision, items, counters, records));
             return true;
         }
 
@@ -167,12 +168,13 @@ namespace Toaba
         async Task<long> RevisionAsync() =>
             (await players.SendAuthorizedAsync("GET", Path, null, CancellationToken.None)).Data<StateRow>().Revision;
 
-        async Task<(List<ItemRow>, List<CounterRow>)> ListsAsync(long after)
+        async Task<(List<ItemRow>, List<CounterRow>, List<RecordRow>)> ListsAsync(long after)
         {
             var items = ListAsync<ItemRow>("items", after);
             var counters = ListAsync<CounterRow>("counters", after);
-            await Task.WhenAll(items, counters);
-            return (items.Result, counters.Result);
+            var records = ListAsync<RecordRow>("records", after);
+            await Task.WhenAll(items, counters, records);
+            return (items.Result, counters.Result, records.Result);
         }
 
         async Task<List<T>> ListAsync<T>(string list, long after)
@@ -217,6 +219,16 @@ namespace Toaba
         public long Value;
         public DateTimeOffset? UpdateTime;
         public DateTimeOffset? ExpireTime;
+    }
+
+    [Preserve]
+    internal sealed class RecordRow
+    {
+        public long Template;
+        public string Key = "";
+        public JObject Data;
+        public DateTimeOffset? CreateTime;
+        public DateTimeOffset? UpdateTime;
     }
 
     [Preserve]

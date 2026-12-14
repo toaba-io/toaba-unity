@@ -7,8 +7,6 @@ namespace Toaba
     // changes once read, and holds no rows.
     internal sealed class GameDataSnapshot
     {
-        readonly GameDataDeploy deploy;
-
         /// <summary>The deploy's record, with its manifest read. Only its channel and bookmark change.</summary>
         public GameDataRecord Record { get; }
 
@@ -18,16 +16,18 @@ namespace Toaba
         public string Change => Record.Manifest.Change;
         public string DefinitionsSha256 => Record.Manifest.Definitions.Sha256;
 
+        public GameDataDeploy Deploy { get; }
+
         /// <param name="deploy">The deploy read, which holds the registered types' tables.</param>
         public GameDataSnapshot(GameDataRecord record, GameDataDeploy deploy)
         {
             Record = record;
-            this.deploy = deploy;
+            Deploy = deploy;
         }
 
-        public GameDataDocumentTable<T> Documents<T>() where T : GameDataDocument => (GameDataDocumentTable<T>)deploy.Registered(typeof(T));
+        public GameDataDocumentTable<T> Documents<T>() where T : GameDataDocument => (GameDataDocumentTable<T>)Deploy.Registered(typeof(T));
 
-        public GameDataSingletonTable<T> Singleton<T>() where T : GameDataSingleton => (GameDataSingletonTable<T>)deploy.Registered(typeof(T));
+        public GameDataSingletonTable<T> Singleton<T>() where T : GameDataSingleton => (GameDataSingletonTable<T>)Deploy.Registered(typeof(T));
     }
 
     // A template's instances, read into its registered type.
