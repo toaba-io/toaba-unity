@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - Reading a player record logs a warning when a value has the wrong type.
 - `ErrorCodes.RecordLimitExceeded`; `NotFound` also covers a function's `Find`.
