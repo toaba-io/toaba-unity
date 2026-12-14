@@ -2,8 +2,8 @@
 
 ## 0.3.0
 
-- `Counter.ExpireTime`: when the counter's value lapses to 0.
-- `Toaba.State` reads a lapsed counter as 0 and raises `Changed` when it lapses.
+- `Counter.ExpireTime`: when the counter resets to 0.
+- `Toaba.State` reads a counter as 0 once it has reset and raises `Changed` at that moment.
 
 ## 0.2.0
 
