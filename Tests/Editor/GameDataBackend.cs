@@ -23,7 +23,7 @@ namespace Toaba.Tests
         /// <summary>The channel the next deploy is served to, and its bookmark.</summary>
         public (string Channel, string Bookmark) Target = ("main", "production");
 
-        /// <summary>The player the next sign-ins and refreshes are for.</summary>
+        /// <summary>The player the next sign-ins are for.</summary>
         public string PlayerId = "pl_1";
 
         /// <summary>The revision of the player's state.</summary>
@@ -136,11 +136,11 @@ namespace Toaba.Tests
         public TestServer.Request[] StateRequests() =>
             Server.Requests.Where(request => request.Path.StartsWith(StatePath)).ToArray();
 
-        string AccessToken(string channel)
+        string AccessToken(string player, string channel)
         {
             string Part(object value) => Crypto.Base64Url(Encoding.UTF8.GetBytes(Json.Serialize(value)));
             var attributes = channel == null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["channel"] = channel };
-            return $"{Part(new { Alg = "EdDSA" })}.{Part(new { Sub = PlayerId, Attributes = attributes })}.c2ln";
+            return $"{Part(new { Alg = "EdDSA" })}.{Part(new { Sub = player, Attributes = attributes })}.c2ln";
         }
 
         // A page of the rows after the filter's revision, from the row the page token numbers.
@@ -183,16 +183,21 @@ namespace Toaba.Tests
             if (path == "/v1/auth/sessions/refresh" && RefreshFails)
                 return TestServer.Response.Text(503, "{\"error\":\"service_unavailable\"}");
             if (path == "/v1/auth/sessions" || path == "/v1/auth/sessions/refresh")
+            {
+                var player = path == "/v1/auth/sessions"
+                    ? PlayerId
+                    : ApiClient.Text(Json.TryParseObject(request.Body)?["refresh_token"]).Split(':')[1];
                 return TestServer.Response.Text(201, Json.Serialize(new
                 {
                     Data = new
                     {
-                        PlayerId,
-                        AccessToken = AccessToken(PlayerChannel),
-                        RefreshToken = "rt_" + Guid.NewGuid().ToString("N"),
+                        PlayerId = player,
+                        AccessToken = AccessToken(player, PlayerChannel),
+                        RefreshToken = $"rt:{player}:{Guid.NewGuid():N}",
                         AccessTokenTtlSeconds = TokenSeconds,
                     },
                 }));
+            }
             if (path.StartsWith("/v1/functions/"))
                 return Functions(request);
             if (path == StatePath)

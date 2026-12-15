@@ -47,7 +47,7 @@ namespace Toaba
         }
 
         // ReadyAsync throws the failure.
-        async Task<Exception> StartUpAsync()
+        async Task<Exception> BrowserReturnAsync()
         {
             var page = browser.PageUrl;
             if (page == null)

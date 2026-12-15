@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Dashboard channel and attribute changes reach the game at launch and on return to the foreground.
+- `Players.ReadyAsync` and `GameData.LoadAsync` wait up to 3 seconds for the saved session's renewal.
+- After a channel move, `GameData.LoadAsync` waits for the new channel's game data.
+- `SignedOut` can fire at launch or on return to the foreground when Toaba ended the session.
+- Two copies of the game on one device share one session.
+
 ## 0.5.0
 
 - Reading a player record logs a warning when a value has the wrong type.

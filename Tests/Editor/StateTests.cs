@@ -27,7 +27,7 @@ namespace Toaba.Tests
         StateService state;
         ClockService clock;
         double seconds;
-        GameObject host;
+        Foreground foreground;
         List<string> warnings;
         int changes;
 
@@ -39,6 +39,7 @@ namespace Toaba.Tests
             warnings = new List<string>();
             seconds = 1000;
             changes = 0;
+            foreground = new Foreground();
             GameDataSchema_.Register_(definitionsSha256: backend.Definitions);
             Launch();
         }
@@ -49,8 +50,7 @@ namespace Toaba.Tests
             backend.ListHeld?.TrySetResult(true);
             ToabaClient.Shared = null;
             backend.Dispose();
-            if (host != null)
-                UnityEngine.Object.DestroyImmediate(host);
+            foreground.Dispose();
         }
 
         void Launch(AppLifecycle lifecycle = null)
@@ -613,9 +613,7 @@ namespace Toaba.Tests
         [Test]
         public async Task Returning_to_the_game_catches_up_to_the_revision_the_state_has()
         {
-            host = new GameObject("Toaba");
-            var lifecycle = host.AddComponent<AppLifecycle>();
-            Launch(lifecycle);
+            Launch(foreground.Lifecycle);
             backend.Revision = 3;
             backend.Items.Add((1, 10, 3));
             await LoadedAsync();
@@ -623,8 +621,7 @@ namespace Toaba.Tests
             backend.Items[0] = (1, 1, 9);
             var changed = Loaded();
 
-            lifecycle.Changed(false);
-            lifecycle.Changed(true);
+            foreground.Resume();
 
             Assert.That(await Expect.Done(changed), Is.True);
             Assert.That((State.Quantity(Currency(1)), state.Snapshot.Revision), Is.EqualTo((1L, 9L)));
@@ -634,9 +631,7 @@ namespace Toaba.Tests
         [Test]
         public async Task Returning_to_the_game_loads_again_after_a_reload_failed()
         {
-            host = new GameObject("Toaba");
-            var lifecycle = host.AddComponent<AppLifecycle>();
-            Launch(lifecycle);
+            Launch(foreground.Lifecycle);
             await SecondPlayerSavedAsync();
             await LoadedAsync();
             backend.FailingList = "items";
@@ -646,8 +641,7 @@ namespace Toaba.Tests
             backend.Items.Add((1, 6, 1));
             var loaded = Loaded();
 
-            lifecycle.Changed(false);
-            lifecycle.Changed(true);
+            foreground.Resume();
 
             Assert.That(await Expect.Done(loaded), Is.True);
             Assert.That((state.Snapshot.Player, State.Quantity(Currency(1))), Is.EqualTo(("pl_2", 6L)));

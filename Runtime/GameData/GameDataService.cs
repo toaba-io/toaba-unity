@@ -9,8 +9,8 @@ using UnityEngine;
 namespace Toaba
 {
     // The game data the player's channel serves, kept on the device. A newer deploy, or the deploy
-    // of a channel the player moved to, is downloaded whole in the background and kept as pending
-    // until the next launch or ApplyAsync.
+    // of a channel the player moved to while playing, is downloaded whole in the background and kept
+    // as pending until the next launch or ApplyAsync.
     internal sealed class GameDataService
     {
         const string Key = "game_data";
@@ -91,7 +91,9 @@ namespace Toaba
         /// <summary>
         /// Loads the game data on the device, first moving to a deploy downloaded in full on an
         /// earlier launch, then checks for a newer deploy in the background. With no game data on
-        /// the device, it waits for the whole deploy the player's channel serves.
+        /// the device, it waits for the whole deploy the player's channel serves. After a move to
+        /// another channel it waits for that channel's deploy, and loads the data on the device when
+        /// the download fails. It waits for <see cref="Players.ReadyAsync"/> first.
         /// </summary>
         public async Awaitable LoadAsync(CancellationToken cancellation = default) => await loading.RunAsync(cancellation);
 
@@ -134,11 +136,28 @@ namespace Toaba
 
         async Task<bool> LoadOnceAsync()
         {
-            pending = await Threads.Run(() =>
+            var (onDevice, current) = await Threads.Run(() =>
             {
                 store.Open(Key);
-                return Load(pending: true);
+                return (Load(pending: true), Load(pending: false));
             });
+            await players.Ready;
+            if ((onDevice ?? current)?.Channel is { } deviceChannel && deviceChannel != players.Channel)
+            {
+                try
+                {
+                    await CheckAsync();
+                }
+                catch (Exception error) when (Unreadable(error))
+                {
+                }
+                if (IsLoaded)
+                {
+                    LogLoaded();
+                    return true;
+                }
+            }
+            pending = onDevice;
             var applied = false;
             try
             {
@@ -150,7 +169,7 @@ namespace Toaba
             if (!applied)
                 await store.InTurn(async () =>
                 {
-                    if (Load(pending: false) is { } current)
+                    if (current != null)
                         try
                         {
                             snapshot = await ReadAsync(current);

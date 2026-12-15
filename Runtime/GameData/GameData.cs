@@ -8,10 +8,13 @@ namespace Toaba
     /// <summary>
     /// The game data the player's channel serves, kept on the device, read as the classes generated
     /// from its templates. A player is in channel main unless the studio moves them, and so is a
-    /// signed-out player. The game reads one deploy at a time: a newer one, or the one of the
-    /// channel a sign-in or sign-out moves the player to, is downloaded in the background and used
-    /// from the next launch, or from <see cref="ApplyAsync"/>. Until <see cref="LoadAsync"/>
-    /// completes, the reads throw a <see cref="ToabaException"/> with the code
+    /// signed-out player. The game reads one deploy at a time. At launch, <see cref="LoadAsync"/>
+    /// loads the data on the device. With none, or when the player has moved to another channel
+    /// since the last launch, it downloads that channel's deploy first, and a moved player keeps
+    /// the data on the device when that download fails. A newer deploy, or the deploy of a channel
+    /// a sign-in, sign-out or dashboard move takes the player to while the game runs, is downloaded
+    /// in the background and used from the next launch, or from <see cref="ApplyAsync"/>. Until
+    /// <see cref="LoadAsync"/> completes, the reads throw a <see cref="ToabaException"/> with the code
     /// <c>game_data_not_loaded</c>, and <c>TryGet</c> and <c>TryFind</c> return false. Once loaded,
     /// the reads can be called from any thread.
     /// </summary>
@@ -39,7 +42,7 @@ namespace Toaba
         /// <summary>Whether another deploy is downloaded and waits for <see cref="ApplyAsync"/> or the next launch.</summary>
         public static bool HasUpdate => Service.HasUpdate;
 
-        /// <summary>Raised when another deploy has been downloaded in full.</summary>
+        /// <summary>Raised when another deploy is downloaded and waits for <see cref="ApplyAsync"/> or the next launch.</summary>
         public static event Action UpdateDownloaded
         {
             add => Service.UpdateDownloaded += value;

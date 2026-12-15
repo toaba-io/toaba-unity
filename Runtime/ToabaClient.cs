@@ -63,7 +63,7 @@ namespace Toaba
             AppId = appId;
             this.api = api;
             Players = new PlayersService(
-                api.WithHeaders(ClientContext.Headers()), store ?? SecureStore.ForPlatform(appId), browser);
+                api.WithHeaders(ClientContext.Headers()), store ?? SecureStore.ForPlatform(appId), browser, Lifecycle);
         }
 
         internal static ToabaClient Shared

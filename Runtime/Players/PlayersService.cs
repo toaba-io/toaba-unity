@@ -32,6 +32,7 @@ namespace Toaba
     {
         internal const string MainChannel = "main";
         const int RefreshMarginSeconds = 300;
+        const int RenewalAgeSeconds = 300;
         static readonly Regex ProfileName = new Regex("^[a-z0-9_-]{1,30}$");
 
         readonly ApiClient api;
@@ -45,6 +46,10 @@ namespace Toaba
         /// <summary>Raised when the player signs in, not when a saved session is restored.</summary>
         public event Action SignedIn;
 
+        /// <summary>
+        /// Raised when the game signs the player out, and when the SDK learns Toaba ended the session:
+        /// on a call, at launch, on return to the foreground or on a profile switch.
+        /// </summary>
         public event Action<SignOutReason> SignedOut;
 
         /// <summary>Raised when the session is replaced or ended, which can change <see cref="Channel"/>.</summary>
@@ -72,18 +77,21 @@ namespace Toaba
 
         static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-        internal PlayersService(ApiClient api, ISecureStore store, IBrowser browser = null)
+        internal PlayersService(ApiClient api, ISecureStore store, IBrowser browser = null, AppLifecycle lifecycle = null)
         {
             this.api = api;
             this.store = store;
             this.browser = browser ?? Browser.ForPlatform();
             Restore();
             ready = StartUpAsync();
+            if (lifecycle != null)
+                lifecycle.Resumed += RenewIfAged;
         }
 
         /// <summary>
-        /// On WebGL, finishes a browser sign-in the page returned from, throwing its failure. Await
-        /// it before reading <see cref="IsSignedIn"/> at startup.
+        /// Renews a saved session, waiting up to 3 seconds, and on WebGL finishes a browser sign-in
+        /// the page returned from, throwing its failure. Await it before reading <see cref="IsSignedIn"/>
+        /// at startup. When Toaba ended the saved session, <see cref="SignedOut"/> is raised, during it or later.
         /// </summary>
         public async Awaitable ReadyAsync()
         {
@@ -92,20 +100,23 @@ namespace Toaba
                 ExceptionDispatchInfo.Capture(failure).Throw();
         }
 
+        internal Task Ready => ready;
+
         /// <summary>
         /// Switches to another saved player on this device, such as a second player for testing,
-        /// and restores its session if it has one. The current player stays saved under its profile.
+        /// and restores and renews its session if it has one. The current player stays saved under its profile.
         /// At startup, await <see cref="ReadyAsync"/> first.
         /// </summary>
         public void SwitchProfile(string profile)
         {
             if (!ProfileName.IsMatch(profile ?? ""))
                 throw new ArgumentException("A profile is 1 to 30 lowercase letters, digits, '-' or '_'.", nameof(profile));
-            if (exchanging || session?.Refreshing != null)
-                throw new InvalidOperationException("Wait for the sign-in or refresh to finish.");
+            if (exchanging)
+                throw new InvalidOperationException("Wait for the sign-in to finish.");
             Profile = profile;
             Restore();
             Events.Raise(SessionChanged);
+            RenewIfAged();
         }
 
         /// <summary>
@@ -308,29 +319,72 @@ namespace Toaba
             return session?.PlayerId ?? throw new InvalidOperationException("No player is signed in.");
         }
 
+        async Task<Exception> StartUpAsync()
+        {
+            var restored = session;
+            var failure = await BrowserReturnAsync();
+            if (restored != null && session == restored)
+            {
+                async Task Waited() => await api.WaitAsync(TimeSpan.FromSeconds(3), CancellationToken.None);
+
+                await Task.WhenAny(RenewInBackground(restored), Waited());
+            }
+            return failure;
+        }
+
         internal async Awaitable<Session> FreshSessionAsync()
         {
             await ready;
             var current = session ?? throw new InvalidOperationException("No player is signed in.");
-            return current.ExpiresAt - Now > RefreshMarginSeconds ? current : await Refresh(current);
+            return Fresh(current) ? current : await Refresh(current);
+        }
+
+        static bool Fresh(Session session) => session.ExpiresAt - Now > RefreshMarginSeconds;
+
+        static bool Aged(Session session) => Now - (session.ExpiresAt - session.AccessTokenTtlSeconds) >= RenewalAgeSeconds;
+
+        void RenewIfAged()
+        {
+            if (session is { } current && Aged(current))
+                RenewInBackground(current);
+        }
+
+        Task<Session> RenewInBackground(Session current)
+        {
+            var renewal = Refresh(current);
+            SharedTask.RunInBackground(() => renewal);
+            return renewal;
         }
 
         // Shared by concurrent callers, because Toaba ends a session whose refresh token is used
         // twice. Not cancellable: a refresh cut short could leave only the rotated-out token.
         Task<Session> Refresh(Session current) => current.Refreshing ??= RefreshAsync(current);
 
+        // The saved session is the one to refresh, or the one in memory when none is saved: another
+        // copy of the game on this device may have refreshed it, or signed another player in.
         async Task<Session> RefreshAsync(Session current)
         {
+            var profile = Profile;
+            var saved = Load<Session>(profile) ?? current;
+            if (saved.PlayerId != current.PlayerId)
+            {
+                if (session == current)
+                    SignOutInMemory(SignOutReason.SessionEnded);
+                throw new ToabaException(ErrorCodes.SessionExpired, "Another copy of the game signed a different player in on this device.");
+            }
             try
             {
                 for (var attempt = 1; ; attempt++)
                 {
                     try
                     {
-                        var refreshed = await api.SendAsync<Session>(
-                            "POST", "/v1/auth/sessions/refresh", new { current.RefreshToken });
+                        var refreshed = Stamped(await api.SendAsync<Session>(
+                            "POST", "/v1/auth/sessions/refresh", new { saved.RefreshToken }));
+                        var kept = Load<Session>(profile);
+                        if (kept?.RefreshToken == saved.RefreshToken || (kept == null && session == current))
+                            Save(profile, refreshed);
                         if (session == current)
-                            Adopt(refreshed);
+                            Use(refreshed);
                         return refreshed;
                     }
                     catch (ToabaException error) when (error.Code == ErrorCodes.SessionBusy && attempt == 1)
@@ -354,18 +408,33 @@ namespace Toaba
 
         void Adopt(Session next)
         {
+            Save(Profile, Stamped(next));
+            Use(next);
+        }
+
+        static Session Stamped(Session next)
+        {
             next.ExpiresAt = Now + next.AccessTokenTtlSeconds;
+            return next;
+        }
+
+        void Use(Session next)
+        {
             next.Channel = ChannelOf(next.AccessToken);
             session = next;
-            Save(Profile, next);
             Events.Raise(SessionChanged);
         }
 
         void End(SignOutReason reason)
         {
-            session = null;
             Forget(Profile);
             ForgetPending();
+            SignOutInMemory(reason);
+        }
+
+        void SignOutInMemory(SignOutReason reason)
+        {
+            session = null;
             Events.Raise(SessionChanged);
             Events.Raise(SignedOut, reason);
         }
@@ -398,11 +467,6 @@ namespace Toaba
         void Restore()
         {
             session = Load<Session>(Profile);
-            if (session != null && string.IsNullOrEmpty(session.RefreshToken))
-            {
-                session = null;
-                Forget(Profile);
-            }
             if (session != null)
                 session.Channel = ChannelOf(session.AccessToken);
             var flow = Load<PendingCode>(PendingKey);
