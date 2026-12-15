@@ -27,6 +27,9 @@ namespace Toaba.Http
                 ? time
                 : (DateTimeOffset?)null;
 
+        /// <summary>The token's text, or null when it isn't a string.</summary>
+        public static string Text(JToken token) => token?.Type == JTokenType.String ? (string)token : null;
+
         public static JObject TryParseObject(string json)
         {
             try

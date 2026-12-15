@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -13,7 +14,7 @@ namespace Toaba
         readonly Dictionary<Type, IGameDataDocuments[]> documents; // by document type, and by each interface it implements
         readonly string refusal;
         readonly Action<string> log;
-        readonly HashSet<(long, string, string)> logged = new HashSet<(long, string, string)>();
+        readonly ConcurrentDictionary<(long, string, string), bool> logged = new ConcurrentDictionary<(long, string, string), bool>();
 
         /// <param name="schema">What generated code registered, or null.</param>
         /// <param name="log">Where warnings about reads go.</param>
@@ -58,9 +59,8 @@ namespace Toaba
         /// <param name="held">What the value holds, such as "a text", or null when a required value is absent.</param>
         public void Warn(long template, long instance, string path, string parameterId, string expected, string held)
         {
-            lock (logged)
-                if (!logged.Add((template, path, parameterId)))
-                    return;
+            if (!logged.TryAdd((template, path, parameterId), true))
+                return;
             var name = Table(template)?.Type.Label ?? template.ToString();
             log?.Invoke($"Game data of template {name}, instance {instance}: {GameDataRow.Problem(path, parameterId, expected, held)}.");
         }

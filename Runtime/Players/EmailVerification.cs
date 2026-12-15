@@ -46,7 +46,7 @@ namespace Toaba
         public DateTimeOffset? ExpireTime;
         public string Email;
 
-        /// <summary>True when it adds the email to the signed-in player rather than signing in.</summary>
+        /// <summary>True when it adds the email to the signed-in player; false when it signs in.</summary>
         public bool Linking;
     }
 }

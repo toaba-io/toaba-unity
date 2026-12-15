@@ -18,6 +18,12 @@ namespace Toaba
             return true;
         });
 
+        public static Task RunAsync(Func<Task> work) => RunAsync(async () =>
+        {
+            await work();
+            return true;
+        });
+
         public static Task<T> RunAsync<T>(Func<Task<T>> work)
         {
 #if !UNITY_EDITOR && UNITY_WEBGL

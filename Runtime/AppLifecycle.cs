@@ -33,7 +33,7 @@ namespace Toaba
             else if (!InForeground)
             {
                 InForeground = true;
-                Resumed?.Invoke();
+                Events.Raise(Resumed);
             }
         }
     }

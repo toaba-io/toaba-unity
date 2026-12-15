@@ -1,29 +1,36 @@
 using System;
 using System.Runtime.ExceptionServices;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Toaba.Http;
 using UnityEngine;
 
 namespace Toaba
 {
+    /// <summary>Why <see cref="PlayersService.SignedOut"/> was raised.</summary>
     public enum SignOutReason
     {
         /// <summary>The game signed the player out.</summary>
         Requested,
 
-        /// <summary>Toaba ended the session, for example because it expired or was revoked.</summary>
+        /// <summary>
+        /// Toaba ended the session, for example because it expired or was revoked, or another copy of
+        /// the game on this device signed a different player in under the same profile.
+        /// </summary>
         SessionEnded,
     }
 
+    /// <summary>Where <see cref="PlayersService.SignOutAsync"/> signs the player out.</summary>
     public enum SignOutScope
     {
+        /// <summary>On this device, which always succeeds.</summary>
         ThisDevice,
+
+        /// <summary>On every device, this one included.</summary>
         Everywhere,
+
+        /// <summary>On every other device; this one stays signed in.</summary>
         OtherDevices,
     }
 
@@ -31,19 +38,23 @@ namespace Toaba
     public sealed partial class PlayersService
     {
         internal const string MainChannel = "main";
+        internal const string RefreshPath = "/v1/auth/sessions/refresh";
         const int RefreshMarginSeconds = 300;
-        const int RenewalAgeSeconds = 300;
+        const int RefreshAgeSeconds = 300;
         static readonly Regex ProfileName = new Regex("^[a-z0-9_-]{1,30}$");
 
         readonly ApiClient api;
-        readonly ISecureStore store;
+        readonly SavedValues savedValues;
         readonly IBrowser browser;
-        readonly Task<Exception> ready;
+        readonly Task<Exception> startUp;
         Session session;
         EmailVerification pendingEmail;
         bool exchanging;
 
-        /// <summary>Raised when the player signs in, not when a saved session is restored.</summary>
+        /// <summary>
+        /// Raised when a sign-in method signs the player in. A session restored from an earlier launch
+        /// is signed in at startup and raises no SignedIn.
+        /// </summary>
         public event Action SignedIn;
 
         /// <summary>
@@ -58,13 +69,11 @@ namespace Toaba
         /// <summary>True from startup when a session was saved on an earlier launch.</summary>
         public bool IsSignedIn => session != null;
 
+        /// <summary>The signed-in player's ID; null when signed out.</summary>
         public string PlayerId => session?.PlayerId;
 
-        /// <summary>The channel in the access token's attributes; main when signed out or the token names none.</summary>
-        internal string Channel => session?.Channel ?? MainChannel;
-
         /// <summary>Which saved player on this device is in use. See <see cref="SwitchProfile"/>.</summary>
-        public string Profile { get; private set; } = "default";
+        public string Profile { get; private set; }
 
         /// <summary>
         /// The emailed code still waiting to be entered, even after a restart, or null. Show the
@@ -73,38 +82,54 @@ namespace Toaba
         public EmailVerification PendingEmail =>
             pendingEmail != null && !(pendingEmail.ExpireTime <= DateTimeOffset.UtcNow) ? pendingEmail : null;
 
+        /// <summary>The channel in the access token's attributes; main when signed out or the token names none.</summary>
+        internal string Channel => session?.Channel ?? MainChannel;
+
+        internal Task StartedUp => startUp;
+
         string PendingKey => Profile + ".email";
 
-        static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        internal static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-        internal PlayersService(ApiClient api, ISecureStore store, IBrowser browser = null, AppLifecycle lifecycle = null)
+        internal PlayersService(ApiClient api, SavedValues savedValues, IBrowser browser = null, AppLifecycle lifecycle = null)
         {
             this.api = api;
-            this.store = store;
+            this.savedValues = savedValues;
             this.browser = browser ?? Browser.ForPlatform();
-            Restore();
-            ready = StartUpAsync();
+            UseProfile("default");
+            startUp = StartUpAsync();
             if (lifecycle != null)
-                lifecycle.Resumed += RenewIfAged;
+                lifecycle.Resumed += RefreshIfAged;
+        }
+
+        async Task<Exception> StartUpAsync()
+        {
+            var restored = session;
+            var failure = await BrowserReturnAsync();
+            if (restored != null && session == restored)
+            {
+                async Task Waited() => await api.WaitAsync(TimeSpan.FromSeconds(3), CancellationToken.None);
+
+                await Task.WhenAny(RefreshInBackground(restored), Waited());
+            }
+            return failure;
         }
 
         /// <summary>
-        /// Renews a saved session, waiting up to 3 seconds, and on WebGL finishes a browser sign-in
+        /// Refreshes a saved session, waiting up to 3 seconds, and on WebGL finishes a browser sign-in
         /// the page returned from, throwing its failure. Await it before reading <see cref="IsSignedIn"/>
         /// at startup. When Toaba ended the saved session, <see cref="SignedOut"/> is raised, during it or later.
         /// </summary>
         public async Awaitable ReadyAsync()
         {
-            var failure = await ready;
+            var failure = await startUp;
             if (failure != null)
                 ExceptionDispatchInfo.Capture(failure).Throw();
         }
 
-        internal Task Ready => ready;
-
         /// <summary>
         /// Switches to another saved player on this device, such as a second player for testing,
-        /// and restores and renews its session if it has one. The current player stays saved under its profile.
+        /// and restores and refreshes its session if it has one. The current player stays saved under its profile.
         /// At startup, await <see cref="ReadyAsync"/> first.
         /// </summary>
         public void SwitchProfile(string profile)
@@ -112,11 +137,18 @@ namespace Toaba
             if (!ProfileName.IsMatch(profile ?? ""))
                 throw new ArgumentException("A profile is 1 to 30 lowercase letters, digits, '-' or '_'.", nameof(profile));
             if (exchanging)
-                throw new InvalidOperationException("Wait for the sign-in to finish.");
-            Profile = profile;
-            Restore();
+                throw SignInRunning();
+            UseProfile(profile);
             Events.Raise(SessionChanged);
-            RenewIfAged();
+            RefreshIfAged();
+        }
+
+        void UseProfile(string profile)
+        {
+            Profile = profile;
+            session = savedValues.Load<Session>(Profile);
+            var flow = savedValues.Load<PendingCode>(PendingKey);
+            pendingEmail = flow == null ? null : new EmailVerification(this, flow.Email, flow);
         }
 
         /// <summary>
@@ -128,15 +160,15 @@ namespace Toaba
 
         /// <summary>
         /// Emails the player a code that signs them in, registering them if the address is new.
-        /// To keep a guest's progress, use <see cref="AddEmailAsync"/> instead.
+        /// <see cref="AddEmailAsync"/> gives a signed-in guest an email and keeps their progress.
         /// </summary>
         public Awaitable<EmailVerification> SignInWithEmailAsync(string email, CancellationToken cancellation = default) =>
             SignInAsync(email, new { Email = email }, cancellation);
 
         /// <summary>
         /// Signs in with an ID token from Google's or Apple's own SDK, and the raw value of the
-        /// <see cref="Toaba.Nonce"/> given to it. A code is needed only when the provider's email isn't verified.
-        /// To keep a guest's progress, use <see cref="LinkIdTokenAsync"/> instead.
+        /// <see cref="Toaba.Nonce"/> given to it. A code is needed when the provider's email is unverified.
+        /// <see cref="LinkIdTokenAsync"/> adds the account to a signed-in guest and keeps their progress.
         /// </summary>
         public Awaitable<EmailVerification> SignInWithIdTokenAsync(
             string provider, string idToken, string nonce = null, CancellationToken cancellation = default) =>
@@ -172,6 +204,7 @@ namespace Toaba
         /// </summary>
         public async Awaitable<string> GetAccessTokenAsync() => (await FreshSessionAsync()).AccessToken;
 
+        /// <summary>The signed-in player's account, read from Toaba.</summary>
         public async Awaitable<Player> GetPlayerAsync(CancellationToken cancellation = default) =>
             (await SendAuthorizedAsync("GET", "/v1/auth/players/me", null, cancellation)).Data<Player>();
 
@@ -187,7 +220,7 @@ namespace Toaba
         public async Awaitable DeleteAccountAsync(CancellationToken cancellation = default)
         {
             await SendAuthorizedAsync("DELETE", "/v1/auth/players/me", null, cancellation);
-            End(SignOutReason.Requested);
+            ForgetAndClear(SignOutReason.Requested);
         }
 
         /// <summary>
@@ -196,7 +229,7 @@ namespace Toaba
         /// </summary>
         public async Awaitable SignOutAsync(SignOutScope scope = SignOutScope.ThisDevice, CancellationToken cancellation = default)
         {
-            await ready;
+            await startUp;
             if (session == null)
                 return;
             if (scope != SignOutScope.ThisDevice)
@@ -205,11 +238,11 @@ namespace Toaba
                     "POST", "/v1/auth/players/me/sessions/revoke",
                     new { KeepCurrent = scope == SignOutScope.OtherDevices }, cancellation);
                 if (scope == SignOutScope.Everywhere)
-                    End(SignOutReason.Requested);
+                    ForgetAndClear(SignOutReason.Requested);
                 return;
             }
             var accessToken = session.AccessToken;
-            End(SignOutReason.Requested);
+            ForgetAndClear(SignOutReason.Requested);
             try
             {
                 await api.SendAsync(
@@ -223,11 +256,72 @@ namespace Toaba
         internal async Awaitable VerifyAsync(EmailVerification verification, string code, CancellationToken cancellation)
         {
             var flow = verification.Pending ?? throw new InvalidOperationException("No code is needed for this email.");
-            await ready;
+            await startUp;
             await ExchangeAsync(
                 $"/v1/auth/flows/{Uri.EscapeDataString(flow.Id)}/verify", new { Code = code }, flow.Linking, cancellation);
             if (pendingEmail == verification)
                 ForgetPending();
+        }
+
+        // Sends with the player's access token, refreshed first when needed and once more after a 401.
+        internal async Awaitable<ApiResponse> SendAuthorizedAsync(
+            string method, string path, object body, CancellationToken cancellation, RequestOptions extra = null)
+        {
+            var used = await FreshSessionAsync();
+            try
+            {
+                return await api.SendAsync(method, path, body, used.AccessToken, cancellation, extra: extra);
+            }
+            catch (ToabaException error) when (error.Code == ErrorCodes.InvalidAccessToken)
+            {
+                // Another call may have refreshed meanwhile; refreshing from the old token would end the session.
+                var next = session != null && session != used ? session : await RefreshAsync(used);
+                return await api.SendAsync(method, path, body, next.AccessToken, cancellation, extra: extra);
+            }
+        }
+
+        internal async Awaitable<string> SignedInPlayerAsync()
+        {
+            await startUp;
+            return session?.PlayerId ?? throw NoPlayer();
+        }
+
+        internal async Awaitable<Session> FreshSessionAsync()
+        {
+            await startUp;
+            var current = session ?? throw NoPlayer();
+            return ExpiresSoon(current) ? await RefreshAsync(current) : current;
+        }
+
+        /// <summary>The player's channel once start-up is done, from a refreshed token when the token expires soon.</summary>
+        internal async Task<string> ChannelAsync()
+        {
+            await startUp;
+            if (session is { } current && ExpiresSoon(current))
+                try
+                {
+                    await RefreshAsync(current);
+                }
+                catch (ToabaException)
+                {
+                }
+            return Channel;
+        }
+
+        async Awaitable<EmailVerification> SignInAsync(string email, object body, CancellationToken cancellation)
+        {
+            await startUp;
+            var response = await ExchangeAsync("/v1/auth/sessions", body, linking: false, cancellation);
+            return Verification(email, CodeIn(response), linking: false);
+        }
+
+        async Awaitable<EmailVerification> LinkAsync(string email, object body, CancellationToken cancellation)
+        {
+            var response = await SendAuthorizedAsync("POST", "/v1/auth/players/me/identities", body, cancellation);
+            var flow = CodeIn(response);
+            if (flow == null)
+                SaveAndUse(response.Data<Session>());
+            return Verification(email, flow, linking: true);
         }
 
         void EnsureSignedOut()
@@ -243,9 +337,9 @@ namespace Toaba
         async Awaitable<ApiResponse> ExchangeAsync(string path, object body, bool linking, CancellationToken cancellation)
         {
             if (exchanging)
-                throw new InvalidOperationException("Wait for the sign-in to finish.");
+                throw SignInRunning();
             if (linking && session == null)
-                throw new InvalidOperationException("No player is signed in.");
+                throw NoPlayer();
             if (!linking)
                 EnsureSignedOut();
             exchanging = true;
@@ -254,7 +348,7 @@ namespace Toaba
                 var response = await api.SendAsync("POST", path, body, cancellation: cancellation);
                 if (response.Status == 201)
                 {
-                    Adopt(response.Data<Session>());
+                    SaveAndUse(response.Data<Session>());
                     if (!linking)
                         Events.Raise(SignedIn);
                 }
@@ -266,22 +360,9 @@ namespace Toaba
             }
         }
 
-        async Awaitable<EmailVerification> SignInAsync(string email, object body, CancellationToken cancellation)
-        {
-            await ready;
-            var response = await ExchangeAsync("/v1/auth/sessions", body, linking: false, cancellation);
-            return Verification(email, CodeIn(response), linking: false);
-        }
+        static InvalidOperationException NoPlayer() => new InvalidOperationException("No player is signed in.");
 
-        // Adds a way to sign in: a 201 answer is the new session, a 202 a code to enter first.
-        async Awaitable<EmailVerification> LinkAsync(string email, object body, CancellationToken cancellation)
-        {
-            var response = await SendAuthorizedAsync("POST", "/v1/auth/players/me/identities", body, cancellation);
-            var flow = CodeIn(response);
-            if (flow == null)
-                Adopt(response.Data<Session>());
-            return Verification(email, flow, linking: true);
-        }
+        static InvalidOperationException SignInRunning() => new InvalidOperationException("Wait for the sign-in to finish.");
 
         static PendingCode CodeIn(ApiResponse response) => response.Status == 202 ? response.Data<PendingCode>() : null;
 
@@ -292,113 +373,69 @@ namespace Toaba
                 return new EmailVerification(this, email, null);
             flow.Email = email;
             flow.Linking = linking;
-            Save(PendingKey, flow);
+            savedValues.Save(PendingKey, flow);
             return pendingEmail = new EmailVerification(this, email, flow);
         }
 
-        // Sends with the player's access token, refreshed first when needed and once more after a 401.
-        internal async Awaitable<ApiResponse> SendAuthorizedAsync(
-            string method, string path, object body, CancellationToken cancellation, RequestOptions extra = null)
+        void ForgetPending()
         {
-            var used = await FreshSessionAsync();
-            try
-            {
-                return await api.SendAsync(method, path, body, used.AccessToken, cancellation, extra: extra);
-            }
-            catch (ToabaException error) when (error.Code == ErrorCodes.InvalidAccessToken)
-            {
-                // Another call may have refreshed meanwhile; refreshing from the old token would end the session.
-                var next = session != null && session != used ? session : await Refresh(used);
-                return await api.SendAsync(method, path, body, next.AccessToken, cancellation, extra: extra);
-            }
+            pendingEmail = null;
+            savedValues.Forget(PendingKey);
         }
 
-        internal async Awaitable<string> SignedInPlayerAsync()
-        {
-            await ready;
-            return session?.PlayerId ?? throw new InvalidOperationException("No player is signed in.");
-        }
+        static bool ExpiresSoon(Session session) => session.ExpiresAt - Now <= RefreshMarginSeconds;
 
-        async Task<Exception> StartUpAsync()
-        {
-            var restored = session;
-            var failure = await BrowserReturnAsync();
-            if (restored != null && session == restored)
-            {
-                async Task Waited() => await api.WaitAsync(TimeSpan.FromSeconds(3), CancellationToken.None);
+        static bool Aged(Session session) => Now - (session.ExpiresAt - session.AccessTokenTtlSeconds) >= RefreshAgeSeconds;
 
-                await Task.WhenAny(RenewInBackground(restored), Waited());
-            }
-            return failure;
-        }
-
-        internal async Awaitable<Session> FreshSessionAsync()
-        {
-            await ready;
-            var current = session ?? throw new InvalidOperationException("No player is signed in.");
-            return Fresh(current) ? current : await Refresh(current);
-        }
-
-        static bool Fresh(Session session) => session.ExpiresAt - Now > RefreshMarginSeconds;
-
-        static bool Aged(Session session) => Now - (session.ExpiresAt - session.AccessTokenTtlSeconds) >= RenewalAgeSeconds;
-
-        void RenewIfAged()
+        void RefreshIfAged()
         {
             if (session is { } current && Aged(current))
-                RenewInBackground(current);
+                RefreshInBackground(current);
         }
 
-        Task<Session> RenewInBackground(Session current)
+        Task<Session> RefreshInBackground(Session current)
         {
-            var renewal = Refresh(current);
-            SharedTask.RunInBackground(() => renewal);
-            return renewal;
+            var refresh = RefreshAsync(current);
+            SharedTask.RunInBackground(() => refresh);
+            return refresh;
         }
 
         // Shared by concurrent callers, because Toaba ends a session whose refresh token is used
         // twice. Not cancellable: a refresh cut short could leave only the rotated-out token.
-        Task<Session> Refresh(Session current) => current.Refreshing ??= RefreshAsync(current);
+        Task<Session> RefreshAsync(Session current) => current.Refreshing ??= RefreshOnceAsync(current);
 
         // The saved session is the one to refresh, or the one in memory when none is saved: another
         // copy of the game on this device may have refreshed it, or signed another player in.
-        async Task<Session> RefreshAsync(Session current)
+        async Task<Session> RefreshOnceAsync(Session current)
         {
             var profile = Profile;
-            var saved = Load<Session>(profile) ?? current;
-            if (saved.PlayerId != current.PlayerId)
-            {
-                if (session == current)
-                    SignOutInMemory(SignOutReason.SessionEnded);
-                throw new ToabaException(ErrorCodes.SessionExpired, "Another copy of the game signed a different player in on this device.");
-            }
             try
             {
-                for (var attempt = 1; ; attempt++)
+                var saved = savedValues.Load<Session>(profile) ?? current;
+                if (saved.PlayerId != current.PlayerId)
                 {
-                    try
-                    {
-                        var refreshed = Stamped(await api.SendAsync<Session>(
-                            "POST", "/v1/auth/sessions/refresh", new { saved.RefreshToken }));
-                        var kept = Load<Session>(profile);
-                        if (kept?.RefreshToken == saved.RefreshToken || (kept == null && session == current))
-                            Save(profile, refreshed);
-                        if (session == current)
-                            Use(refreshed);
-                        return refreshed;
-                    }
-                    catch (ToabaException error) when (error.Code == ErrorCodes.SessionBusy && attempt == 1)
-                    {
-                        await api.WaitAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
-                    }
-                    catch (ToabaException error) when (error.Code is ErrorCodes.InvalidRefreshToken
-                                                       or ErrorCodes.RefreshTokenReused or ErrorCodes.SessionExpired)
-                    {
-                        if (session == current)
-                            End(SignOutReason.SessionEnded);
-                        throw;
-                    }
+                    if (session == current)
+                        Clear(SignOutReason.SessionEnded);
+                    throw new ToabaException(ErrorCodes.SessionExpired, "Another copy of the game signed a different player in on this device.");
                 }
+                Session refreshed;
+                try
+                {
+                    refreshed = await SendRefreshAsync(saved.RefreshToken);
+                }
+                catch (ToabaException error) when (error.Code is ErrorCodes.InvalidRefreshToken
+                                                   or ErrorCodes.RefreshTokenReused or ErrorCodes.SessionExpired)
+                {
+                    if (session == current)
+                        ForgetAndClear(SignOutReason.SessionEnded);
+                    throw;
+                }
+                var kept = savedValues.Load<Session>(profile);
+                if (kept?.RefreshToken == saved.RefreshToken || kept == null && session == current)
+                    savedValues.Save(profile, refreshed);
+                if (session == current)
+                    Use(refreshed);
+                return refreshed;
             }
             finally
             {
@@ -406,10 +443,18 @@ namespace Toaba
             }
         }
 
-        void Adopt(Session next)
+        async Task<Session> SendRefreshAsync(string refreshToken)
         {
-            Save(Profile, Stamped(next));
-            Use(next);
+            var body = new { RefreshToken = refreshToken };
+            try
+            {
+                return Stamped(await api.SendAsync<Session>("POST", RefreshPath, body));
+            }
+            catch (ToabaException error) when (error.Code == ErrorCodes.SessionBusy)
+            {
+                await api.WaitAsync(TimeSpan.FromSeconds(1), CancellationToken.None);
+                return Stamped(await api.SendAsync<Session>("POST", RefreshPath, body));
+            }
         }
 
         static Session Stamped(Session next)
@@ -418,93 +463,30 @@ namespace Toaba
             return next;
         }
 
+        void SaveAndUse(Session next)
+        {
+            savedValues.Save(Profile, Stamped(next));
+            Use(next);
+        }
+
         void Use(Session next)
         {
-            next.Channel = ChannelOf(next.AccessToken);
             session = next;
             Events.Raise(SessionChanged);
         }
 
-        void End(SignOutReason reason)
+        void ForgetAndClear(SignOutReason reason)
         {
-            Forget(Profile);
+            savedValues.Forget(Profile);
             ForgetPending();
-            SignOutInMemory(reason);
+            Clear(reason);
         }
 
-        void SignOutInMemory(SignOutReason reason)
+        void Clear(SignOutReason reason)
         {
             session = null;
             Events.Raise(SessionChanged);
             Events.Raise(SignedOut, reason);
-        }
-
-        internal static string ChannelOf(string accessToken)
-        {
-            var parts = accessToken?.Split('.');
-            if (parts?.Length != 3)
-                return MainChannel;
-            var payload = parts[1].Replace('-', '+').Replace('_', '/');
-            try
-            {
-                var claims = Json.TryParseObject(Encoding.UTF8.GetString(
-                    Convert.FromBase64String(payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '='))));
-                var channel = ApiClient.Text((claims?["attributes"] as JObject)?["channel"]);
-                return string.IsNullOrEmpty(channel) ? MainChannel : channel;
-            }
-            catch (FormatException)
-            {
-                return MainChannel;
-            }
-        }
-
-        void ForgetPending()
-        {
-            pendingEmail = null;
-            Forget(PendingKey);
-        }
-
-        void Restore()
-        {
-            session = Load<Session>(Profile);
-            if (session != null)
-                session.Channel = ChannelOf(session.AccessToken);
-            var flow = Load<PendingCode>(PendingKey);
-            pendingEmail = flow == null ? null : new EmailVerification(this, flow.Email, flow);
-        }
-
-        internal T Load<T>(string key) where T : class
-        {
-            string saved = null;
-            UseStore("read", () => saved = store.Read(key));
-            if (saved == null)
-                return null;
-            try
-            {
-                return Json.Deserialize<T>(saved);
-            }
-            catch (JsonException)
-            {
-                Forget(key);
-                return null;
-            }
-        }
-
-        internal void Save(string key, object value) => UseStore("save", () => store.Write(key, Json.Serialize(value)));
-
-        void Forget(string key) => UseStore("delete", () => store.Delete(key));
-
-        // A failing store mustn't fail the call: the session still works until the game quits.
-        static void UseStore(string action, Action use)
-        {
-            try
-            {
-                use();
-            }
-            catch (Exception error)
-            {
-                Debug.LogError($"Toaba couldn't {action} its saved data: {error.Message}");
-            }
         }
     }
 }

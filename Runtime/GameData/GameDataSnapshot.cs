@@ -7,7 +7,7 @@ namespace Toaba
     // changes once read, and holds no rows.
     internal sealed class GameDataSnapshot
     {
-        /// <summary>The deploy's record, with its manifest read. Only its channel and bookmark change.</summary>
+        /// <summary>The deploy's record, with its manifest read.</summary>
         public GameDataRecord Record { get; }
 
         public string Channel => Record.Channel;

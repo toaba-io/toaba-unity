@@ -67,7 +67,7 @@ namespace Toaba
 #endif
         }
 
-        // PlayerPrefs, unlike the secure store, is cleared when the game is uninstalled.
+        // PlayerPrefs is cleared when the game is uninstalled; the secure store can outlive it.
         static string InstallId()
         {
             var id = PlayerPrefs.GetString(InstallIdKey);

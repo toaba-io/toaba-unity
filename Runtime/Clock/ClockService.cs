@@ -19,6 +19,7 @@ namespace Toaba
         DateTimeOffset deviceMark;
         double realtimeMark;
 
+        /// <summary>Raised when a sync sets the clock.</summary>
         public event Action Synced;
 
         /// <summary>
@@ -61,7 +62,7 @@ namespace Toaba
             realtimeMark = api.Realtime;
         }
 
-        /// <summary>Toaba's time, never the device clock's. False until synced.</summary>
+        /// <summary>Toaba's time, from the last sync and the real time since. False until synced.</summary>
         public bool TryGetUtcNow(out DateTimeOffset now)
         {
             now = default;
@@ -73,7 +74,7 @@ namespace Toaba
 
         /// <summary>
         /// Syncs the clock and the <see cref="StatusService"/>, joining the sync in flight, if any.
-        /// Cancelling stops waiting, not the sync.
+        /// Cancelling ends the wait, and the sync goes on.
         /// </summary>
         public Awaitable SyncAsync(CancellationToken cancellation = default) => status.SyncAsync(cancellation);
 
@@ -90,7 +91,7 @@ namespace Toaba
         public DateTimeOffset NextReset(DayOfWeek day, TimeSpan timeOfDay, TimeSpan utcOffset) =>
             Next(day, timeOfDay, utcOffset);
 
-        /// <summary>Whether now is from <paramref name="start"/> up to, not including, <paramref name="end"/>. Throws until synced.</summary>
+        /// <summary>Whether now is at or after <paramref name="start"/> and before <paramref name="end"/>. Throws until synced.</summary>
         public bool IsOpen(DateTimeOffset start, DateTimeOffset end)
         {
             var now = SyncedNow;

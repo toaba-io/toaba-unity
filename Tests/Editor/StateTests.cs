@@ -55,31 +55,31 @@ namespace Toaba.Tests
 
         void Launch(AppLifecycle lifecycle = null)
         {
-            var api = backend.Api();
-            var client = new ToabaClient("app_1", api, store);
+            var client = backend.Launch(store);
             players = client.Players;
-            client.GameData = new GameDataService("app_1", api, players, backend.Folder, "1.4.0", _ => { }, _ => null);
             clock = new StatusService("app_1", new ApiClient("pk_test", backend.Server.Url, realtime: () => seconds)).Clock;
             client.State = state = new StateService(players, clock, lifecycle, warnings.Add);
             state.Changed += () => changes++;
-            ToabaClient.Shared = client;
         }
 
-        // Loads game data with currencies 1 to 3 and shard 4, and signs in.
-        async Task SignedInAsync()
-        {
-            backend.Deploy("change_1",
-                (6, 0, new[] { Instance(1), Instance(2), Instance(3) }),
-                (7, 0, new[] { Instance(4) }));
-            await GameData.LoadAsync();
-            await players.SignInAnonymouslyAsync();
-        }
+        // Currencies 1 to 3 and shard 4.
+        static (long, int, Dictionary<string, object>[])[] Currencies() =>
+            new[] { (6L, 0, new[] { Instance(1), Instance(2), Instance(3) }), (7L, 0, new[] { Instance(4) }) };
 
-        // Registers the generated code with player data, loads game data with units 1 and 2, and signs in.
-        async Task RecordsSignedInAsync()
+        // Units 1 and 2.
+        static (long, int, Dictionary<string, object>[])[] Units() => new[] { (3L, 0, new[] { Instance(1), Instance(2) }) };
+
+        // Unit 1 and currency 2.
+        static (long, int, Dictionary<string, object>[])[] UnitAndCurrency() =>
+            new[] { (3L, 0, new[] { Instance(1) }), (8L, 0, new[] { Instance(2) }) };
+
+        // Loads game data of the tables, the currencies by default, and signs in. generated: registers
+        // the generated code with player data first.
+        async Task SignedInAsync(bool generated = false, params (long, int, Dictionary<string, object>[])[] tables)
         {
-            Generated.GameDataSchema_.Register_();
-            backend.Deploy("change_1", (3, 0, new[] { Instance(1), Instance(2) }));
+            if (generated)
+                Generated.GameDataSchema_.Register_();
+            backend.Deploy("change_1", tables.Length > 0 ? tables : Currencies());
             await GameData.LoadAsync();
             await players.SignInAnonymouslyAsync();
         }
@@ -94,9 +94,9 @@ namespace Toaba.Tests
 
         Counter Bought => State.Counter(Currency(1).BoughtToday);
 
-        async Task LoadedAsync(Func<Task> signIn = null)
+        async Task LoadedAsync(bool generated = false, params (long, int, Dictionary<string, object>[])[] tables)
         {
-            await (signIn ?? SignedInAsync)();
+            await SignedInAsync(generated, tables);
             await State.LoadAsync();
             backend.Server.ClearRequests();
             changes = 0;
@@ -128,15 +128,6 @@ namespace Toaba.Tests
         static async Task<T> Run<T>(Func<Awaitable<T>> call) => await call();
 
         static async Task Run(Func<Awaitable> call) => await call();
-
-        // Registers the generated code with player data, loads game data with unit 1 and currency 2, and signs in.
-        async Task CurrencyAndRecordsSignedInAsync()
-        {
-            Generated.GameDataSchema_.Register_();
-            backend.Deploy("change_1", (3, 0, new[] { Instance(1) }), (8, 0, new[] { Instance(2) }));
-            await GameData.LoadAsync();
-            await players.SignInAnonymouslyAsync();
-        }
 
         // Holds the next list requests at Toaba until the returned source completes.
         TaskCompletionSource<bool> HoldLists() => backend.ListHeld = new TaskCompletionSource<bool>();
@@ -218,7 +209,7 @@ namespace Toaba.Tests
                 (99L, "a0", Values(("u4n1t0id", 1)), 4L, Created, Time),
                 (31L, "a", Values(("u4n1t0id", 2)), 3L, Created, Created),
             });
-            await RecordsSignedInAsync();
+            await SignedInAsync(true, Units());
 
             await State.LoadAsync();
 
@@ -247,7 +238,7 @@ namespace Toaba.Tests
                 (31L, "a", Values(("u4n1t0id", 1)), 2L, Created, Created),
                 (31L, "b", Values(("u4n1t0id", 2)), 3L, Created, Created),
             });
-            await LoadedAsync(RecordsSignedInAsync);
+            await LoadedAsync(true, Units());
             var before = State.All<Generated.OwnedUnit>();
             backend.Revision = 5;
             backend.Records[0] = (31, "a", Values(("u4n1t0id", 1), ("l3v3l0id", 3)), 4, Created, Time);
@@ -268,7 +259,7 @@ namespace Toaba.Tests
         public async Task A_singleton_reads_its_defaults_until_the_player_has_it()
         {
             backend.Revision = 1;
-            await LoadedAsync(RecordsSignedInAsync);
+            await LoadedAsync(true, Units());
             var absent = State.Get<Generated.Preferences>();
             backend.Revision = 2;
             backend.Records.Add((32, "", Values(("m0u5i0id", false), ("p1t2a3g4", new[] { "fast" })), 2, Created, Time));
@@ -297,7 +288,7 @@ namespace Toaba.Tests
                 (31L, "b", Values(("u4n1t0id", 1)), 3L, Created, Created),
                 (32L, "", Values(("m0u5i0id", "loud")), 3L, Created, Created),
             });
-            await LoadedAsync(RecordsSignedInAsync);
+            await LoadedAsync(true, Units());
 
             Assert.That(warnings, Is.Empty);
             State.All<Generated.OwnedUnit>();
@@ -332,7 +323,7 @@ namespace Toaba.Tests
                 (31L, "a", Values(("u4n1t0id", 1)), 2L, Created, Created),
                 (31L, "b", Values(("u4n1t0id", 2)), 3L, Created, Created),
             });
-            await LoadedAsync(RecordsSignedInAsync);
+            await LoadedAsync(true, Units());
             var first = State.All<Generated.OwnedUnit>();
             var preferences = State.Get<Generated.Preferences>();
 
@@ -392,7 +383,7 @@ namespace Toaba.Tests
             backend.Items.Add((2, 10, 3));
             backend.Counters.Add((11, 2, 4, 3, Time, null));
             backend.Records.Add((31, "a", Values(("u4n1t0id", 1)), 3, Created, Created));
-            await LoadedAsync(CurrencyAndRecordsSignedInAsync);
+            await LoadedAsync(true, UnitAndCurrency());
             var gold = GameData.Get<Generated.Currency>(2);
             var units = State.All<Generated.OwnedUnit>();
             backend.Revision = 4;
@@ -434,7 +425,7 @@ namespace Toaba.Tests
         public async Task An_answer_two_revisions_ahead_during_a_narrow_read_reads_its_own_lists_after_it()
         {
             backend.Revision = 3;
-            await LoadedAsync(CurrencyAndRecordsSignedInAsync);
+            await LoadedAsync(true, UnitAndCurrency());
             var gold = GameData.Get<Generated.Currency>(2);
             backend.Revision = 4;
             backend.Items.Add((2, 7, 4));
@@ -592,14 +583,7 @@ namespace Toaba.Tests
         {
             backend.Revision = 3;
             await LoadedAsync();
-            store.Values["pl_1.calls"] = Json.Serialize(new[]
-            {
-                new PendingCall
-                {
-                    Key = "k1", Name = "shop/buy", Route = "shop/buy", Body = "{}",
-                    Started = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 60,
-                },
-            });
+            store.SaveCalls("pl_1", PendingCalls.Call("k1", "shop/buy"));
             backend.Revision = 4;
             backend.Items.Add((1, 3, 4));
             Answer("4");
@@ -684,7 +668,7 @@ namespace Toaba.Tests
 
             await players.GetAccessTokenAsync();
 
-            Assert.That(backend.Server.Requests.Count(request => request.Path == "/v1/auth/sessions/refresh"), Is.EqualTo(1));
+            Assert.That(backend.Server.Requests.Count(request => request.Path == PlayersService.RefreshPath), Is.EqualTo(1));
             Assert.That(backend.StateRequests(), Is.Empty);
             Assert.That((State.IsLoaded, changes), Is.EqualTo((true, 0)));
         }

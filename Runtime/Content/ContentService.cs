@@ -59,7 +59,7 @@ namespace Toaba
         {
             RequireFiles();
             var open = sets.Values.Select(set => set.Key).ToArray();
-            await store.InTurn(() => Threads.Run(() => store.Evict(open)), cancellation);
+            await store.InTurn(() => store.EvictAsync(open), cancellation);
         }
 
         /// <summary>Content is downloaded to files, which a game in the browser keeps in memory.</summary>

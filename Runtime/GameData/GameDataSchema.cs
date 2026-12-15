@@ -52,7 +52,7 @@ namespace Toaba
     }
 
     /// <summary>How generated game data code reads a template's instances.</summary>
-    public abstract class GameDataType
+    public sealed class GameDataType
     {
         readonly Func<GameDataType, GameDataTable> newTable;
 
@@ -76,7 +76,7 @@ namespace Toaba
         {
             if (read == null)
                 throw new ArgumentNullException(nameof(read));
-            return new Registered(template, name, typeof(T), type => new GameDataDocumentTable<T>(type, read, key), null);
+            return new GameDataType(template, name, typeof(T), type => new GameDataDocumentTable<T>(type, read, key), null);
         }
 
         /// <summary>A singleton template, read with <paramref name="read"/>.</summary>
@@ -85,7 +85,7 @@ namespace Toaba
         {
             if (read == null)
                 throw new ArgumentNullException(nameof(read));
-            return new Registered(template, name, typeof(T), type => new GameDataSingletonTable<T>(type, read), null);
+            return new GameDataType(template, name, typeof(T), type => new GameDataSingletonTable<T>(type, read), null);
         }
 
         /// <summary>A player data template, its records read with <paramref name="read"/>.</summary>
@@ -94,7 +94,7 @@ namespace Toaba
         {
             if (read == null)
                 throw new ArgumentNullException(nameof(read));
-            return new Registered(template, name, typeof(T), null, read);
+            return new GameDataType(template, name, typeof(T), null, read);
         }
 
         /// <summary>An empty table for one deploy's instances of the template; null for player data, which a deploy has none of.</summary>
@@ -102,14 +102,6 @@ namespace Toaba
 
         /// <summary>How warnings and errors name the template, such as "Hero (2)".</summary>
         internal string Label => $"{Name} ({Template})";
-
-        sealed class Registered : GameDataType
-        {
-            public Registered(long template, string name, Type type, Func<GameDataType, GameDataTable> newTable, Func<GameDataRow, PlayerData> readRecord)
-                : base(template, name, type, newTable, readRecord)
-            {
-            }
-        }
     }
 
     // What generated code registered, or why its registration was refused.

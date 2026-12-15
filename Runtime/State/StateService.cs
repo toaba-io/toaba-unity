@@ -23,14 +23,13 @@ namespace Toaba
         readonly PlayersService players;
         readonly ClockService clock;
         readonly Action<string> log;
-        readonly SharedTask<bool> loading;
-        readonly SharedTask<bool> catchingUp;
+        readonly SharedTask loading;
+        readonly SharedTask catchingUp;
         volatile StateSnapshot snapshot;
         string owner;
         int generation;
-        (long Revision, string[] Lists) told;
+        (long Revision, string[] Lists) answered;
         bool following;
-        DateTimeOffset? nextLapse;
 
         public bool IsLoaded => snapshot != null;
 
@@ -44,8 +43,8 @@ namespace Toaba
             this.players = players;
             this.clock = clock;
             this.log = log ?? Debug.LogWarning;
-            loading = new SharedTask<bool>(LoadOnceAsync, keepSuccess: true);
-            catchingUp = new SharedTask<bool>(CatchUpOnceAsync);
+            loading = new SharedTask(LoadOnceAsync, keepSuccess: true);
+            catchingUp = new SharedTask(CatchUpOnceAsync);
             players.SessionChanged += () =>
             {
                 if (!following || owner == players.PlayerId)
@@ -62,7 +61,7 @@ namespace Toaba
                 lifecycle.Resumed += () =>
                 {
                     if (snapshot is { } held)
-                        CatchUpInBackground(async () => await CatchUpAsync(held.Player, await RevisionAsync()));
+                        SharedTask.RunInBackground(() => CatchUpOrWarnAsync(async () => await CatchUpAsync(held.Player, await RevisionAsync())));
                     else if (following && players.IsSignedIn)
                         LoadInBackground();
                 };
@@ -81,14 +80,14 @@ namespace Toaba
         public async Awaitable LoadAsync(CancellationToken cancellation = default) => await loading.RunAsync(cancellation);
 
         internal Task AnsweredAsync(string player, string revision, string changed) =>
-            long.TryParse(revision, NumberStyles.None, CultureInfo.InvariantCulture, out var answered) && snapshot?.Player == player
-                ? CatchUpInBackgroundAsync(() => CatchUpAsync(player, answered, Named(changed)))
+            long.TryParse(revision, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && snapshot?.Player == player
+                ? CatchUpOrWarnAsync(() => CatchUpAsync(player, parsed, Named(changed)))
                 : Task.CompletedTask;
 
         static string[] Named(string changed) =>
             changed?.Split(',').Select(name => name.Trim()).ToArray() is { } names && names.All(Lists.Contains) ? names : null;
 
-        async Task<bool> LoadOnceAsync()
+        async Task LoadOnceAsync()
         {
             var player = await players.SignedInPlayerAsync();
             var start = generation;
@@ -98,60 +97,52 @@ namespace Toaba
             var (items, counters, records) = await ListsAsync(0);
             if (!Current(start, player))
                 throw new ToabaException(ErrorCodes.NetworkError, "The player changed before their state was loaded.");
-            Adopt(new StateSnapshot(player).With(revision, items, counters, records, log));
-            return true;
+            Use(new StateSnapshot(player).With(revision, items, counters, records, log));
         }
 
         async Task CatchUpAsync(string player, long revision, string[] lists = null)
         {
             while (snapshot is { } held && held.Player == player && revision > held.Revision)
             {
-                if (revision > told.Revision)
-                    told = (revision, lists);
+                if (revision > answered.Revision)
+                    answered = (revision, lists);
                 await catchingUp.RunAsync();
             }
         }
 
-        async Task<bool> CatchUpOnceAsync()
+        async Task CatchUpOnceAsync()
         {
             var held = snapshot;
             var start = generation;
-            var (revision, lists) = told;
+            var (revision, lists) = answered;
             var (items, counters, records) = await ListsAsync(held.Revision, revision == held.Revision + 1 ? lists : null);
             if (Current(start, held.Player))
-                Adopt(held.With(revision, items, counters, records, log));
-            return true;
+                Use(held.With(revision, items, counters, records, log));
         }
 
         bool Current(int start, string player) => start == generation && players.PlayerId == player;
 
-        void Adopt(StateSnapshot next)
+        void Use(StateSnapshot next)
         {
-            Hold(next.At(snapshot?.Now).At(clock.TryGetUtcNow(out var now) ? now : null));
+            snapshot = next.At(snapshot?.Now).At(clock.TryGetUtcNow(out var now) ? now : null);
             Events.Raise(Changed);
         }
 
         internal void Poll()
         {
-            if (nextLapse is not { } next || !clock.TryGetUtcNow(out var now) || now < next)
+            if (snapshot?.NextLapse is not { } next || !clock.TryGetUtcNow(out var now) || now < next)
                 return;
-            Hold(snapshot.At(now));
+            snapshot = snapshot.At(now);
             Events.Raise(Changed);
-        }
-
-        void Hold(StateSnapshot next)
-        {
-            snapshot = next;
-            nextLapse = next?.NextLapse;
         }
 
         void Clear()
         {
             var held = snapshot != null;
             generation++;
-            Hold(null);
+            snapshot = null;
             owner = null;
-            told = default;
+            answered = default;
             loading.Forget();
             if (held)
                 Events.Raise(Changed);
@@ -159,9 +150,7 @@ namespace Toaba
 
         void LoadInBackground() => SharedTask.RunInBackground(() => loading.RunAsync());
 
-        async void CatchUpInBackground(Func<Task> catchUp) => await CatchUpInBackgroundAsync(catchUp);
-
-        async Task CatchUpInBackgroundAsync(Func<Task> catchUp)
+        async Task CatchUpOrWarnAsync(Func<Task> catchUp)
         {
             try
             {

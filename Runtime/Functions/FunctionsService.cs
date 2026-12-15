@@ -22,6 +22,7 @@ namespace Toaba
 
         readonly ApiClient api;
         readonly PlayersService players;
+        readonly SavedValues savedValues;
         readonly Func<GameDataService> gameData;
         readonly Func<StateService> state;
         readonly Action<string> log;
@@ -29,15 +30,19 @@ namespace Toaba
         readonly HashSet<string> sending = new HashSet<string>();
         (string, string) warned;
 
-        static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-
         /// <param name="gameData">The game data service, if the game uses one.</param>
         /// <param name="state">The player's state, if the game uses it.</param>
         internal FunctionsService(
-            ApiClient api, PlayersService players, Func<GameDataService> gameData, Func<StateService> state, Action<string> log = null)
+            ApiClient api,
+            PlayersService players,
+            SavedValues savedValues,
+            Func<GameDataService> gameData,
+            Func<StateService> state,
+            Action<string> log = null)
         {
             this.api = api;
             this.players = players;
+            this.savedValues = savedValues;
             this.gameData = gameData;
             this.state = state;
             this.log = log ?? Debug.LogWarning;
@@ -51,7 +56,7 @@ namespace Toaba
         /// by name; null ones are left out. The function runs once per call, even when the connection
         /// drops: the SDK asks again, for up to about two minutes, and gets the same answer. If a call
         /// ends without an answer, call it again with the same arguments: the function still runs once,
-        /// and you get its answer. Cancelling stops the waiting, not the function: call again, or
+        /// and you get its answer. Cancelling stops the waiting, and the function still runs: call again, or
         /// <see cref="ResumeAsync"/>, to get its answer. When the player's <see cref="State"/> is
         /// loaded, the call returns after the state has caught up with what the function changed; if
         /// catching up fails, the call still returns, and the state catches up at the next call or
@@ -149,15 +154,16 @@ namespace Toaba
                 ? fields.Where(field => field.Value != null).ToDictionary(field => field.Key, field => field.Value)
                 : args;
             var json = body == null ? null : Json.Serialize(body);
-            var call = Saved(player).FirstOrDefault(saved => saved.Name == name && saved.Body == json && Idle(saved))
-                       ?? Start(player, new PendingCall
+            var saved = Saved(player);
+            var call = saved.FirstOrDefault(other => other.Name == name && other.Body == json && Idle(other))
+                       ?? Start(player, saved, new PendingCall
                        {
                            Key = Guid.NewGuid().ToString(),
                            Name = name,
                            Route = route,
                            Values = routeValues == null ? null : Json.Serialize(routeValues),
                            Body = json,
-                           Started = Now,
+                           Started = PlayersService.Now,
                        });
             sending.Add(call.Key);
             try
@@ -181,9 +187,9 @@ namespace Toaba
             }
         }
 
-        PendingCall Start(string player, PendingCall call)
+        PendingCall Start(string player, List<PendingCall> saved, PendingCall call)
         {
-            Save(player, Saved(player).Append(call));
+            Save(player, saved.Append(call));
             return call;
         }
 
@@ -237,14 +243,14 @@ namespace Toaba
             error.Code is ErrorCodes.NetworkError or ErrorCodes.IdempotencyKeyInUse or ErrorCodes.FunctionConflict
             || error.Status is 429 or 502 or 503 or 504;
 
-        static bool Fresh(PendingCall call) => Now - call.Started is >= 0 and < KeptSeconds;
+        static bool Fresh(PendingCall call) => PlayersService.Now - call.Started is >= 0 and < KeptSeconds;
 
-        static string CallsKey(string player) => player + ".calls";
+        internal static string CallsKey(string player) => player + ".calls";
 
         List<PendingCall> Saved(string player) =>
-            (players.Load<List<PendingCall>>(CallsKey(player)) ?? new List<PendingCall>()).Where(Fresh).ToList();
+            (savedValues.Load<List<PendingCall>>(CallsKey(player)) ?? new List<PendingCall>()).Where(Fresh).ToList();
 
-        void Save(string player, IEnumerable<PendingCall> calls) => players.Save(CallsKey(player), calls.ToList());
+        void Save(string player, IEnumerable<PendingCall> calls) => savedValues.Save(CallsKey(player), calls.ToList());
 
         bool Idle(PendingCall call) => !sending.Contains(call.Key);
 

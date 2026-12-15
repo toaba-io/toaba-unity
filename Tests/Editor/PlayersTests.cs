@@ -44,7 +44,7 @@ namespace Toaba.Tests
         {
             this.page = page;
             var api = new ApiClient("pk_test", server.Url, waits == null ? null : Instant.Wait(waits));
-            return new PlayersService(api, store, this, foreground.Lifecycle);
+            return new PlayersService(api, new SavedValues(store), this, foreground.Lifecycle);
         }
 
         string IBrowser.PageUrl => page;
@@ -70,6 +70,26 @@ namespace Toaba.Tests
             $"\"refresh_token\":\"{refreshToken}\",\"access_token_ttl_seconds\":{ttlSeconds}}}}}";
 
         static string Token(string payload) => "e30." + Crypto.Base64Url(Encoding.UTF8.GetBytes(payload)) + ".c2ln";
+
+        // The PKCE challenge of the verifier an exchange sent.
+        static string ChallengeOf(TestServer.Request exchange)
+        {
+            var verifier = Regex.Match(exchange.Body, "\"code_verifier\":\"([^\"]+)\"").Groups[1].Value;
+            using var sha256 = SHA256.Create();
+            return Convert.ToBase64String(sha256.ComputeHash(Encoding.ASCII.GetBytes(verifier)))
+                .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        }
+
+        const string Page = "https://game.test/play?level=2";
+
+        // An answer sent once answered completes.
+        static TestServer.Response Held(string body, out TaskCompletionSource<bool> answered)
+        {
+            answered = new TaskCompletionSource<bool>();
+            var response = TestServer.Response.Text(200, body);
+            response.After = answered.Task;
+            return response;
+        }
 
         const string FlowJson = "{\"data\":{\"id\":\"fl_1\",\"expire_time\":\"2099-01-01T00:00:00Z\"}}";
 
@@ -102,8 +122,8 @@ namespace Toaba.Tests
                 Token("{\"attributes\":{\"channel\":5}}"), Token("{\"attributes\":{\"channel\":null}}"),
             };
 
-            Assert.That(mains.Select(PlayersService.ChannelOf), Is.All.EqualTo("main"));
-            Assert.That(PlayersService.ChannelOf(Token("{\"attributes\":{\"channel\":\"staging\"}}")), Is.EqualTo("staging"));
+            Assert.That(mains.Select(Session.ChannelOf), Is.All.EqualTo("main"));
+            Assert.That(Session.ChannelOf(Token("{\"attributes\":{\"channel\":\"staging\"}}")), Is.EqualTo("staging"));
         }
 
         [Test]
@@ -165,11 +185,7 @@ namespace Toaba.Tests
             var exchange = server.Requests[0];
             Assert.That(exchange.Path, Is.EqualTo("/v1/auth/sessions"));
             Assert.That(exchange.Body, Does.StartWith("{\"auth_code\":\"ac_1\",\"code_verifier\":\""));
-            var verifier = Regex.Match(exchange.Body, "\"code_verifier\":\"([^\"]+)\"").Groups[1].Value;
-            using var sha256 = SHA256.Create();
-            var challenge = Convert.ToBase64String(sha256.ComputeHash(Encoding.ASCII.GetBytes(verifier)))
-                .TrimEnd('=').Replace('+', '-').Replace('/', '_');
-            Assert.That(authorize["code_challenge"], Is.EqualTo(challenge));
+            Assert.That(authorize["code_challenge"], Is.EqualTo(ChallengeOf(exchange)));
             Assert.That(result.NeedsCode, Is.False);
             Assert.That(players.IsSignedIn, Is.True);
         }
@@ -219,8 +235,6 @@ namespace Toaba.Tests
             Assert.That(await players.GetAccessTokenAsync(), Is.EqualTo("at_2"));
         }
 
-        const string Page = "https://game.test/play?level=2";
-
         [Test]
         public async Task On_WebGL_the_page_finishes_the_sign_in_when_it_loads_again()
         {
@@ -234,8 +248,7 @@ namespace Toaba.Tests
 
             Assert.That(players.IsSignedIn, Is.True);
             Assert.That(replaced, Is.EqualTo(Page));
-            var verifier = Regex.Match(server.Requests[0].Body, "\"code_verifier\":\"([^\"]+)\"").Groups[1].Value;
-            Assert.That(Crypto.Base64Url(Crypto.Sha256(verifier)), Is.EqualTo(challenge));
+            Assert.That(ChallengeOf(server.Requests[0]), Is.EqualTo(challenge));
             Assert.That(store.Values.ContainsKey("browser.pkce"), Is.False);
         }
 
@@ -291,8 +304,7 @@ namespace Toaba.Tests
             server.Answer(201, SessionJson());
             server.Answer(204, "");
             var players = Launch();
-            var reasons = new List<SignOutReason>();
-            players.SignedOut += reasons.Add;
+            var reasons = PlayerEvents.SignOuts(players);
             await players.SignInAnonymouslyAsync();
 
             await players.DeleteAccountAsync();
@@ -329,8 +341,7 @@ namespace Toaba.Tests
             await Launch().SignInWithEmailAsync("momo@example.com");
 
             var relaunched = Launch();
-            var signedIn = 0;
-            relaunched.SignedIn += () => signedIn++;
+            var signIns = PlayerEvents.SignIns(relaunched);
             var pending = relaunched.PendingEmail;
             Assert.That(pending.Email, Is.EqualTo("momo@example.com"));
             var error = await Expect.Throws<ToabaException>(async () => await pending.VerifyAsync("000000"));
@@ -341,7 +352,7 @@ namespace Toaba.Tests
             Assert.That(server.Requests[2].Path, Is.EqualTo("/v1/auth/flows/fl_1/verify"));
             Assert.That(server.Requests[2].Body, Is.EqualTo("{\"code\":\"123456\"}"));
             Assert.That(relaunched.PlayerId, Is.EqualTo("pl_1"));
-            Assert.That(signedIn, Is.EqualTo(1));
+            Assert.That(signIns(), Is.EqualTo(1));
             server.Answer(200, SessionJson(accessToken: "at_2", refreshToken: "rt_2"));
             var again = Launch();
             await again.ReadyAsync();
@@ -367,8 +378,7 @@ namespace Toaba.Tests
             server.Answer(202, FlowJson);
             server.Answer(201, SessionJson(accessToken: "at_2", refreshToken: "rt_2"));
             var players = Launch();
-            var signedIn = 0;
-            players.SignedIn += () => signedIn++;
+            var signIns = PlayerEvents.SignIns(players);
             await players.SignInAnonymouslyAsync();
 
             var added = await players.AddEmailAsync("momo@example.com");
@@ -379,7 +389,7 @@ namespace Toaba.Tests
             Assert.That(request.Headers["Authorization"], Is.EqualTo("Bearer at_1"));
             Assert.That(request.Body, Is.EqualTo("{\"provider\":\"email\",\"email\":\"momo@example.com\"}"));
             Assert.That(players.PlayerId, Is.EqualTo("pl_1"));
-            Assert.That(signedIn, Is.EqualTo(1));
+            Assert.That(signIns(), Is.EqualTo(1));
             Assert.That(await players.GetAccessTokenAsync(), Is.EqualTo("at_2"));
         }
 
@@ -395,7 +405,7 @@ namespace Toaba.Tests
 
             await players.AddEmailAsync("momo@example.com");
 
-            Assert.That(server.Requests[2].Path, Is.EqualTo("/v1/auth/sessions/refresh"));
+            Assert.That(server.Requests[2].Path, Is.EqualTo(PlayersService.RefreshPath));
             Assert.That(server.Requests[3].Headers["Authorization"], Is.EqualTo("Bearer at_2"));
         }
 
@@ -404,13 +414,12 @@ namespace Toaba.Tests
         {
             server.Answer(201, SessionJson());
             var players = Launch();
-            var signedIn = 0;
-            players.SignedIn += () => signedIn++;
+            var signIns = PlayerEvents.SignIns(players);
 
             await players.SignInAnonymouslyAsync();
 
             Assert.That(server.Requests[0].Body, Is.EqualTo("{\"anonymous\":true}"));
-            Assert.That(signedIn, Is.EqualTo(1));
+            Assert.That(signIns(), Is.EqualTo(1));
             server.Answer(200, SessionJson(accessToken: "at_2", refreshToken: "rt_2"));
             var relaunched = Launch();
             await relaunched.ReadyAsync();
@@ -472,8 +481,7 @@ namespace Toaba.Tests
             server.Answer(201, SessionJson(ttlSeconds: 60));
             server.Answer(401, "{\"error\":\"refresh_token_reused\"}");
             var players = Launch();
-            var reasons = new List<SignOutReason>();
-            players.SignedOut += reasons.Add;
+            var reasons = PlayerEvents.SignOuts(players);
             await players.SignInAnonymouslyAsync();
 
             var error = await Expect.Throws<ToabaException>(async () => await players.GetAccessTokenAsync());
@@ -484,18 +492,8 @@ namespace Toaba.Tests
             Assert.That(Launch().IsSignedIn, Is.False);
         }
 
-        const string RefreshPath = "/v1/auth/sessions/refresh";
-
-        static TestServer.Response Held(string body, out TaskCompletionSource<bool> answered)
-        {
-            answered = new TaskCompletionSource<bool>();
-            var response = TestServer.Response.Text(200, body);
-            response.After = answered.Task;
-            return response;
-        }
-
         [Test]
-        public async Task A_saved_session_is_renewed_once_at_launch_and_the_next_call_uses_its_new_token()
+        public async Task A_saved_session_is_refreshed_once_at_launch_and_the_next_call_uses_its_new_token()
         {
             var dev = Token("{\"attributes\":{\"channel\":\"dev\"}}");
             server.Answer(201, SessionJson());
@@ -503,22 +501,21 @@ namespace Toaba.Tests
             server.Answer(200, SessionJson(accessToken: dev, refreshToken: "rt_2"));
             server.Answer(200, PlayerJson);
             var players = Launch();
-            var signedIn = 0;
-            players.SignedIn += () => signedIn++;
+            var signIns = PlayerEvents.SignIns(players);
 
             await players.ReadyAsync();
             await players.GetPlayerAsync();
 
             Assert.That(server.Requests.Select(request => request.Path),
-                Is.EqualTo(new[] { "/v1/auth/sessions", RefreshPath, "/v1/auth/players/me" }));
+                Is.EqualTo(new[] { "/v1/auth/sessions", PlayersService.RefreshPath, "/v1/auth/players/me" }));
             Assert.That(server.Requests[1].Body, Is.EqualTo("{\"refresh_token\":\"rt_1\"}"));
             Assert.That(server.Requests[2].Headers["Authorization"], Is.EqualTo("Bearer " + dev));
             Assert.That(players.Channel, Is.EqualTo("dev"));
-            Assert.That(signedIn, Is.Zero);
+            Assert.That(signIns(), Is.Zero);
         }
 
         [Test]
-        public async Task A_browser_sign_in_finished_at_launch_needs_no_renewal()
+        public async Task A_browser_sign_in_finished_at_launch_needs_no_refresh()
         {
             server.Answer(201, SessionJson());
             var players = Launch(Page);
@@ -532,25 +529,24 @@ namespace Toaba.Tests
             await relaunched.ReadyAsync();
 
             Assert.That(await relaunched.GetAccessTokenAsync(), Is.EqualTo("at_2"));
-            Assert.That(server.Requests.Select(request => request.Path), Has.None.EqualTo(RefreshPath));
+            Assert.That(server.Requests.Select(request => request.Path), Has.None.EqualTo(PlayersService.RefreshPath));
         }
 
         [Test]
-        public async Task A_launch_renewal_that_cant_reach_Toaba_keeps_the_saved_session()
+        public async Task A_launch_refresh_that_cant_reach_Toaba_keeps_the_saved_session()
         {
             server.Answer(201, SessionJson());
             await Launch().SignInAnonymouslyAsync();
-            server.Respond = request => request.Path == RefreshPath
+            server.Respond = request => request.Path == PlayersService.RefreshPath
                 ? TestServer.Response.Drop()
                 : TestServer.Response.Text(200, PlayerJson);
             var players = Launch();
-            var reasons = new List<SignOutReason>();
-            players.SignedOut += reasons.Add;
+            var reasons = PlayerEvents.SignOuts(players);
 
             await players.ReadyAsync();
             await players.GetPlayerAsync();
 
-            Assert.That(server.Requests[1].Path, Is.EqualTo(RefreshPath));
+            Assert.That(server.Requests[1].Path, Is.EqualTo(PlayersService.RefreshPath));
             Assert.That(server.Requests[2].Headers["Authorization"], Is.EqualTo("Bearer at_1"));
             Assert.That(players.IsSignedIn, Is.True);
             Assert.That(reasons, Is.Empty);
@@ -564,8 +560,7 @@ namespace Toaba.Tests
             await Launch().SignInAnonymouslyAsync();
             server.Answer(401, "{\"error\":\"session_expired\"}");
             var players = Launch();
-            var reasons = new List<SignOutReason>();
-            players.SignedOut += reasons.Add;
+            var reasons = PlayerEvents.SignOuts(players);
 
             await players.ReadyAsync();
 
@@ -574,12 +569,12 @@ namespace Toaba.Tests
         }
 
         [Test]
-        public async Task Launch_waits_up_to_3_seconds_for_the_renewal_and_a_call_needing_a_fresh_token_joins_it()
+        public async Task Launch_waits_up_to_3_seconds_for_the_refresh_and_a_call_needing_a_fresh_token_joins_it()
         {
             server.Answer(201, SessionJson(ttlSeconds: 60));
             await Launch().SignInAnonymouslyAsync();
-            var renewal = Held(SessionJson(accessToken: "at_2", refreshToken: "rt_2"), out var answered);
-            server.Respond = _ => renewal;
+            var refresh = Held(SessionJson(accessToken: "at_2", refreshToken: "rt_2"), out var answered);
+            server.Respond = _ => refresh;
             var waits = new List<TimeSpan>();
             var players = Launch(waits: waits);
 
@@ -590,11 +585,11 @@ namespace Toaba.Tests
 
             Assert.That(await token, Is.EqualTo("at_2"));
             Assert.That(waits, Is.EqualTo(new[] { TimeSpan.FromSeconds(3) }));
-            Assert.That(server.Requests.Select(request => request.Path), Is.EqualTo(new[] { "/v1/auth/sessions", RefreshPath }));
+            Assert.That(server.Requests.Select(request => request.Path), Is.EqualTo(new[] { "/v1/auth/sessions", PlayersService.RefreshPath }));
         }
 
         [Test]
-        public async Task A_renewal_that_lands_after_a_profile_switch_is_saved_under_its_profile_and_used_after_switching_back()
+        public async Task A_late_refresh_after_a_profile_switch_is_saved_under_its_profile_and_used_on_switching_back()
         {
             server.Answer(201, SessionJson());
             server.Answer(201, SessionJson(playerId: "pl_2", accessToken: "at_p2", refreshToken: "rt_p2"));
@@ -602,8 +597,8 @@ namespace Toaba.Tests
             await earlier.SignInAnonymouslyAsync();
             earlier.SwitchProfile("p2");
             await earlier.SignInAnonymouslyAsync();
-            var renewal = Held(SessionJson(accessToken: "at_2", refreshToken: "rt_2"), out var answered);
-            server.Respond = request => request.Path == RefreshPath ? renewal : TestServer.Response.Text(200, PlayerJson);
+            var refresh = Held(SessionJson(accessToken: "at_2", refreshToken: "rt_2"), out var answered);
+            server.Respond = request => request.Path == PlayersService.RefreshPath ? refresh : TestServer.Response.Text(200, PlayerJson);
             var players = Launch(waits: new List<TimeSpan>());
             await players.ReadyAsync();
 
@@ -627,7 +622,7 @@ namespace Toaba.Tests
             await players.GetPlayerAsync();
 
             Assert.That(server.Requests.Last().Headers["Authorization"], Is.EqualTo("Bearer at_2"));
-            Assert.That(server.Requests.Count(request => request.Path == RefreshPath), Is.EqualTo(1));
+            Assert.That(server.Requests.Count(request => request.Path == PlayersService.RefreshPath), Is.EqualTo(1));
         }
 
         [Test]
@@ -645,7 +640,7 @@ namespace Toaba.Tests
             Assert.That(await first.GetAccessTokenAsync(), Is.EqualTo("at_3"));
             Assert.That(await second.GetAccessTokenAsync(), Is.EqualTo("at_4"));
 
-            Assert.That(server.Requests.Where(request => request.Path == RefreshPath).Select(request => request.Body), Is.EqualTo(new[]
+            Assert.That(server.Requests.Where(request => request.Path == PlayersService.RefreshPath).Select(request => request.Body), Is.EqualTo(new[]
             {
                 "{\"refresh_token\":\"rt_1\"}",
                 "{\"refresh_token\":\"rt_2\"}",
@@ -654,15 +649,14 @@ namespace Toaba.Tests
         }
 
         [Test]
-        public async Task A_copy_of_the_game_whose_profile_another_copy_signed_someone_else_into_signs_out_and_leaves_them_saved()
+        public async Task A_copy_whose_profile_another_copy_signed_someone_else_into_signs_out_and_keeps_them_saved()
         {
             server.Answer(201, SessionJson(ttlSeconds: 60));
             var players = Launch();
             await players.SignInAnonymouslyAsync();
             var other = Json.Serialize(new Session { PlayerId = "pl_2", AccessToken = "at_p2", RefreshToken = "rt_p2", AccessTokenTtlSeconds = 3600 });
             store.Values["default"] = other;
-            var reasons = new List<SignOutReason>();
-            players.SignedOut += reasons.Add;
+            var reasons = PlayerEvents.SignOuts(players);
 
             await Expect.Throws<ToabaException>(async () => await players.GetAccessTokenAsync());
 
@@ -673,7 +667,7 @@ namespace Toaba.Tests
         }
 
         [Test]
-        public async Task Returning_to_the_foreground_renews_a_session_issued_5_minutes_ago_or_more()
+        public async Task Returning_to_the_foreground_refreshes_a_session_issued_5_minutes_ago_or_more()
         {
             server.Answer(201, SessionJson());
             server.Answer(200, SessionJson(accessToken: "at_2", refreshToken: "rt_2"));
@@ -683,9 +677,9 @@ namespace Toaba.Tests
             foreground.Resume();
 
             (await players.FreshSessionAsync()).ExpiresAt -= 300;
-            var renewed = Expect.NextChange(players);
+            var refreshed = PlayerEvents.NextChange(players);
             foreground.Resume();
-            Assert.That(await Expect.Done(renewed), Is.True);
+            Assert.That(await Expect.Done(refreshed), Is.True);
             foreground.Resume();
 
             Assert.That(await players.GetAccessTokenAsync(), Is.EqualTo("at_2"));
@@ -716,8 +710,7 @@ namespace Toaba.Tests
             server.Answer(201, SessionJson());
             server.Answer(401, "{\"error\":\"invalid_access_token\"}");
             var players = Launch();
-            var reasons = new List<SignOutReason>();
-            players.SignedOut += reasons.Add;
+            var reasons = PlayerEvents.SignOuts(players);
             await players.SignInAnonymouslyAsync();
 
             await players.SignOutAsync();

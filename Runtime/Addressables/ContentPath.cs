@@ -24,6 +24,7 @@ namespace Toaba
         static string bundlePrefix;
         static readonly Dictionary<string, string> answers = new Dictionary<string, string>();
 
+        /// <summary>The set's environment; the one in Project Settings → Toaba until set.</summary>
         public static string Environment
         {
             get => environment ?? ToabaSettings.Load()?.ContentEnvironment;
@@ -34,6 +35,7 @@ namespace Toaba
             }
         }
 
+        /// <summary>The set's bucket; the one in Project Settings → Toaba until set.</summary>
         public static string Bucket
         {
             get => bucket ?? ToabaSettings.Load()?.ContentBucket;
@@ -44,6 +46,7 @@ namespace Toaba
             }
         }
 
+        /// <summary>The set's tag; the one in Project Settings → Toaba until set.</summary>
         public static string Tag
         {
             get => tag ?? ToabaSettings.Load()?.ContentTag;
@@ -117,8 +120,8 @@ namespace Toaba
 
         /// <summary>
         /// For <see cref="Addressables.WebRequestOverride"/>: adds the app's key to a request to
-        /// Toaba, and a private bucket's token to a request for its files. Chained at startup; a game that assigns the override after that calls this from
-        /// its own.
+        /// Toaba, and a private bucket's token to a request for its files. Chained at startup; a game
+        /// that assigns the override after that calls this from its own.
         /// </summary>
         public static void AddKey(UnityWebRequest request)
         {

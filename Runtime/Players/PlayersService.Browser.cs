@@ -23,19 +23,22 @@ namespace Toaba
         public Awaitable<EmailVerification> SignInWithBrowserAsync(string provider, CancellationToken cancellation = default) =>
             BrowserAsync(provider, linking: false, cancellation);
 
-        /// <summary>Like <see cref="SignInWithBrowserAsync"/>, but adds the account to the signed-in player.</summary>
+        /// <summary>
+        /// Adds an account to the signed-in player through the provider's page. The player keeps their
+        /// ID and progress.
+        /// </summary>
         public Awaitable<EmailVerification> LinkWithBrowserAsync(string provider, CancellationToken cancellation = default) =>
             BrowserAsync(provider, linking: true, cancellation);
 
         async Awaitable<EmailVerification> BrowserAsync(string provider, bool linking, CancellationToken cancellation)
         {
-            await ready;
+            await startUp;
             if (!linking)
                 EnsureSignedOut();
             var verifier = Crypto.RandomUrlSafe();
             if (browser.PageUrl is { } page)
             {
-                Save(BrowserKey, new BrowserAttempt { Profile = Profile, Verifier = verifier, Linking = linking });
+                savedValues.Save(BrowserKey, new BrowserAttempt { Profile = Profile, Verifier = verifier, Linking = linking });
                 browser.Open(await AuthorizeUrlAsync(provider, WithoutReturn(page), verifier, linking, cancellation));
                 var leaving = new AwaitableCompletionSource<EmailVerification>();
                 using (cancellation.Register(() => leaving.TrySetCanceled()))
@@ -56,15 +59,12 @@ namespace Toaba
             if (result["code"] == null && result["error"] == null)
                 return null;
             browser.ReplacePageUrl(WithoutReturn(page));
-            var attempt = Load<BrowserAttempt>(BrowserKey);
+            var attempt = savedValues.Load<BrowserAttempt>(BrowserKey);
             if (attempt == null)
                 return null;
-            Forget(BrowserKey);
+            savedValues.Forget(BrowserKey);
             if (attempt.Profile != Profile)
-            {
-                Profile = attempt.Profile;
-                Restore();
-            }
+                UseProfile(attempt.Profile);
             try
             {
                 await FinishInBrowserAsync(result, attempt.Verifier, attempt.Linking, CancellationToken.None);

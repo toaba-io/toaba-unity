@@ -35,6 +35,7 @@ namespace Toaba
             this.counters = counters;
             this.records = records;
             Now = now;
+            NextLapse = counters.Values.Select(counter => counter.ExpireTime).Where(time => time != null && !(time <= now)).Min();
             this.owned = owned ?? new ConcurrentDictionary<Type, (object, object)>();
             this.read = read ?? new ConcurrentDictionary<Type, (long, object)>();
         }
@@ -45,17 +46,8 @@ namespace Toaba
 
         public DateTimeOffset? Now { get; }
 
-        public DateTimeOffset? NextLapse
-        {
-            get
-            {
-                DateTimeOffset? next = null;
-                foreach (var counter in counters.Values)
-                    if (counter.ExpireTime is { } time && !(time <= Now) && !(time >= next))
-                        next = time;
-                return next;
-            }
-        }
+        /// <summary>When the next counter expires, after <see cref="Now"/>.</summary>
+        public DateTimeOffset? NextLapse { get; }
 
         public long Quantity(IOwnable item) => quantities.GetValueOrDefault(item.Number);
 

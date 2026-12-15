@@ -90,7 +90,6 @@ namespace Toaba.Http
             object body = null,
             string accessToken = null,
             CancellationToken cancellation = default,
-            string ifNoneMatch = null,
             RequestOptions extra = null)
         {
             var json = body == null ? null : Encoding.UTF8.GetBytes(Json.Serialize(body));
@@ -98,8 +97,8 @@ namespace Toaba.Http
             {
                 cancellation.ThrowIfCancellationRequested();
                 using var web = Request(method, path, json, accessToken);
-                if (ifNoneMatch != null)
-                    web.SetRequestHeader("If-None-Match", ifNoneMatch);
+                if (extra?.IfNoneMatch != null)
+                    web.SetRequestHeader("If-None-Match", extra.IfNoneMatch);
                 if (extra?.Headers != null)
                     foreach (var header in extra.Headers)
                         web.SetRequestHeader(header.Key, header.Value);
@@ -113,7 +112,7 @@ namespace Toaba.Http
                     throw new ToabaException(ErrorCodes.NetworkError, $"Couldn't reach Toaba: {web.error}");
                 var status = (int)web.responseCode;
                 extra?.Answered?.Invoke(web.GetResponseHeader);
-                if (status >= 200 && status < 300 || status == 304 && ifNoneMatch != null)
+                if (status >= 200 && status < 300 || status == 304 && extra?.IfNoneMatch != null)
                     return new ApiResponse(
                         status, web.downloadHandler.text, sent, realtime(), web.GetResponseHeader("ETag"));
 
@@ -173,8 +172,10 @@ namespace Toaba.Http
 
             var status = (int)web.responseCode;
             var expected = offset > 0 ? 206 : 200;
+            string answer = null;
             // Any other answer isn't the file's bytes, but it was written to the file.
-            var answer = status == 0 || status == expected ? null : CutEnd(file, offset);
+            if (status != 0 && status != expected)
+                answer = CutEnd(file, offset);
             cancellation.ThrowIfCancellationRequested();
             if (status == expected && web.result == UnityWebRequest.Result.Success)
                 return;
@@ -271,8 +272,8 @@ namespace Toaba.Http
 
             var body = Json.TryParseObject(text);
             var errors = body?["errors"] as JObject;
-            var code = Text(body?["error"]) ?? (status == 429 ? ErrorCodes.RateLimited : ErrorCodes.UnexpectedResponse);
-            var message = Text(body?["message"]) ?? $"Toaba answered {status}: {code}";
+            var code = Json.Text(body?["error"]) ?? (status == 429 ? ErrorCodes.RateLimited : ErrorCodes.UnexpectedResponse);
+            var message = Json.Text(body?["message"]) ?? $"Toaba answered {status}: {code}";
             return new ToabaException(
                 code, message, status, FieldErrors(errors), retryAfter, web.GetResponseHeader("x-request-id"), body);
         }
@@ -284,7 +285,7 @@ namespace Toaba.Http
                 return fields;
             foreach (var field in errors.Properties())
                 if (field.Value is JArray messages)
-                    fields[field.Name] = messages.Select(Text).Where(message => message != null).ToArray();
+                    fields[field.Name] = messages.Select(Json.Text).Where(message => message != null).ToArray();
             return fields;
         }
 
@@ -299,8 +300,6 @@ namespace Toaba.Http
             return Encoding.UTF8.GetString(end, 0, read);
         }
 
-        internal static string Text(JToken token) => token?.Type == JTokenType.String ? (string)token : null;
-
         // Real time, so Time.timeScale = 0 doesn't stall it.
         static async Awaitable WaitRealtimeAsync(TimeSpan duration, CancellationToken cancellation)
         {
@@ -314,6 +313,10 @@ namespace Toaba.Http
     internal sealed class RequestOptions
     {
         public IReadOnlyDictionary<string, string> Headers;
+
+        /// <summary>An ETag the answer may match, which makes a 304 an answer.</summary>
+        public string IfNoneMatch;
+
         public Action<Func<string, string>> Answered;
     }
 

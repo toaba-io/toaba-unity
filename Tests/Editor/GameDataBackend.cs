@@ -18,6 +18,20 @@ namespace Toaba.Tests
         public const string DeployTime = "2026-11-15T10:42:07.120000Z";
         public const string StatePath = "/v1/state/players/me";
 
+        /// <summary>
+        /// A new client of app_1 over the store and this backend's folder, as after the game restarts,
+        /// read through the static services.
+        /// </summary>
+        public ToabaClient Launch(
+            MemoryStore store, List<TimeSpan> waits = null, string gameVersion = "1.4.0", Action<string> log = null, AppLifecycle lifecycle = null)
+        {
+            var api = Api(waits);
+            var client = new ToabaClient("app_1", api, store);
+            client.GameData = new GameDataService("app_1", api, client.Players, Folder, gameVersion, log ?? (_ => { }), _ => null, lifecycle);
+            ToabaClient.Shared = client;
+            return client;
+        }
+
         readonly Dictionary<string, object> bookmarks = new Dictionary<string, object>();
 
         /// <summary>The channel the next deploy is served to, and its bookmark.</summary>
@@ -180,13 +194,13 @@ namespace Toaba.Tests
 
         protected override TestServer.Response Respond(TestServer.Request request, string path)
         {
-            if (path == "/v1/auth/sessions/refresh" && RefreshFails)
+            if (path == PlayersService.RefreshPath && RefreshFails)
                 return TestServer.Response.Text(503, "{\"error\":\"service_unavailable\"}");
-            if (path == "/v1/auth/sessions" || path == "/v1/auth/sessions/refresh")
+            if (path == "/v1/auth/sessions" || path == PlayersService.RefreshPath)
             {
                 var player = path == "/v1/auth/sessions"
                     ? PlayerId
-                    : ApiClient.Text(Json.TryParseObject(request.Body)?["refresh_token"]).Split(':')[1];
+                    : Json.Text(Json.TryParseObject(request.Body)?["refresh_token"]).Split(':')[1];
                 return TestServer.Response.Text(201, Json.Serialize(new
                 {
                     Data = new

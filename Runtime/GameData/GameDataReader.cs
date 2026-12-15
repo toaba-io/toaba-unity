@@ -56,9 +56,8 @@ namespace Toaba
         /// <param name="deploy">The deploy the rows belong to.</param>
         /// <param name="interning">What the parts of one deploy share, so each parameter ID is held once.</param>
         public static async Task ReadPartAsync(
-            TextReader text, long template, int part, GameDataDeploy deploy, List<GameDataRow> rows, Interning interning = null)
+            TextReader text, long template, int part, GameDataDeploy deploy, List<GameDataRow> rows, Interning interning)
         {
-            interning ??= new Interning();
             var reader = new JsonTextReader(text)
             {
                 DateParseHandling = DateParseHandling.None,

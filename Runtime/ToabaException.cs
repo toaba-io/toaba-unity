@@ -5,7 +5,7 @@ using Newtonsoft.Json.Linq;
 namespace Toaba
 {
     /// <summary>
-    /// Thrown by every SDK call that fails. Cancelled calls throw OperationCanceledException instead.
+    /// Thrown by every SDK call that fails. A cancelled call throws OperationCanceledException.
     /// </summary>
     public sealed class ToabaException : Exception
     {
@@ -18,8 +18,10 @@ namespace Toaba
         /// <summary>For <c>validation_failed</c>: the messages for each field.</summary>
         public IReadOnlyDictionary<string, IReadOnlyList<string>> FieldErrors { get; }
 
+        /// <summary>How long Toaba asks to wait before trying again, when it says; null otherwise.</summary>
         public TimeSpan? RetryAfter { get; }
 
+        /// <summary>The ID Toaba gave the request, for support; null when no answer arrived.</summary>
         public string RequestId { get; }
 
         /// <summary>The error's JSON body, or null.</summary>

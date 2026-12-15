@@ -16,7 +16,7 @@ namespace Toaba
         readonly string path;
         readonly ApiClient api;
         readonly string gameVersion;
-        readonly SharedTask<bool> syncing;
+        readonly SharedTask syncing;
         double due;
         int misses; // syncs in a row that left the clock unsynced
         int syncs;
@@ -54,11 +54,7 @@ namespace Toaba
             path = $"/v1/apps/{Uri.EscapeDataString(appId)}/status";
             this.api = api;
             this.gameVersion = gameVersion ?? Application.version;
-            syncing = new SharedTask<bool>(async () =>
-            {
-                await SyncOnceAsync();
-                return true;
-            });
+            syncing = new SharedTask(SyncOnceAsync);
             Clock = new ClockService(this, api, device);
             if (lifecycle != null)
             {

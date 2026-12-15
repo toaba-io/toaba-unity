@@ -28,7 +28,7 @@ namespace Toaba
         readonly SemaphoreSlim turn = new SemaphoreSlim(1, 1);
         readonly SemaphoreSlim singleFiles = new SemaphoreSlim(ParallelDownloads);
         readonly Dictionary<string, Task> downloading = new Dictionary<string, Task>();
-        readonly HashSet<string> held = new HashSet<string>();
+        readonly HashSet<string> held = new HashSet<string>(); // touched on the main thread only
         readonly object recordLock = new object();
 
         public HashStore(string folder, Func<string, long?> freeSpace)
@@ -69,26 +69,26 @@ namespace Toaba
         public void ClearPart(string sha256) => File.Delete(Part(sha256));
 
         /// <summary>The files to download, one for each hash, and the bytes of them already here.</summary>
-        public (List<StoredFile> Files, long PartBytes) Missing(IEnumerable<StoredFile> wanted)
+        public Task<(List<StoredFile> Files, long PartBytes)> MissingAsync(IEnumerable<StoredFile> wanted) => Threads.Run(() =>
         {
             var missing = wanted.GroupBy(file => file.Sha256).Select(same => same.First()).Where(file => !Has(file)).ToList();
             return (missing, missing.Sum(PartLength));
-        }
+        });
 
         /// <summary>Stores a downloaded part under the hash its bytes have, and returns that hash.</summary>
-        public async Task<string> KeepAsync(string sha256)
+        public Task<string> KeepAsync(string sha256) => Threads.RunAsync(async () =>
         {
             var part = Part(sha256);
             var actual = await HashAsync(part);
             Replace(part, Stored(actual));
             return actual;
-        }
+        });
 
         /// <summary>
         /// Deletes the stored files whose bytes don't have their hash. A file is checked by its
         /// size alone before a download, so a damaged one would otherwise be kept for good.
         /// </summary>
-        public async Task DeleteDamagedAsync(IEnumerable<string> hashes)
+        public Task DeleteDamagedAsync(IEnumerable<string> hashes) => Threads.RunAsync(async () =>
         {
             foreach (var sha256 in hashes.Distinct())
             {
@@ -97,52 +97,61 @@ namespace Toaba
                     TryDelete(stored);
             }
             Flush();
-        }
+        });
 
-        /// <summary>Marks a set as opened now, which keeps it for <see cref="SetLifetime"/>.</summary>
-        public void Open(string set)
+        /// <summary>
+        /// Marks a set as opened now, which keeps it for <see cref="SetLifetime"/>, and returns the data
+        /// of its current and pending records; null for one there's none of to read.
+        /// </summary>
+        public (T Current, T Pending) Open<T>(string set) where T : class
         {
             foreach (var record in new[] { Current(set), Pending(set) })
                 if (File.Exists(record))
                     File.SetLastWriteTimeUtc(record, DateTime.UtcNow);
+            return (Load<T>(set, pending: false), Load<T>(set, pending: true));
         }
 
-        /// <summary>The data of the set's current or pending record, or null when there's none to read.</summary>
-        public T Load<T>(string set, bool pending) where T : class =>
+        /// <inheritdoc cref="Open{T}"/>
+        public Task<(T Current, T Pending)> OpenAsync<T>(string set) where T : class => Threads.Run(() => Open<T>(set));
+
+        T Load<T>(string set, bool pending) where T : class =>
             Read<SetRecord<T>>(pending ? Pending(set) : Current(set)) is { } record && record.Files.All(StoredFile.IsSha256)
                 ? record.Data
                 : null;
 
         /// <summary>Saves the record of a download, whose files it keeps from eviction.</summary>
-        public void SavePending<T>(string set, IEnumerable<string> hashes, T data)
+        public Task SavePendingAsync<T>(string set, IEnumerable<string> hashes, T data) => Threads.Run(() =>
         {
             lock (recordLock)
                 Write(Pending(set), hashes, data);
             Flush();
-        }
+        });
 
         /// <summary>
         /// Makes a record the set's current one, in place of the pending one, then deletes the files
         /// no set's record keeps.
         /// </summary>
-        public void Switch<T>(string set, IEnumerable<string> hashes, T data)
+        public async Task SwitchAsync<T>(string set, IEnumerable<string> hashes, T data)
         {
-            lock (recordLock)
+            await Threads.Run(() =>
             {
-                Write(Pending(set), hashes, data);
-                Replace(Pending(set), Current(set));
-            }
-            Evict();
+                lock (recordLock)
+                {
+                    Write(Pending(set), hashes, data);
+                    Replace(Pending(set), Current(set));
+                }
+            });
+            await EvictAsync();
         }
 
-        public void DropPending(string set)
+        public Task DropPendingAsync(string set) => Threads.Run(() =>
         {
             lock (recordLock)
                 File.Delete(Pending(set));
             Flush();
-        }
+        });
 
-        public void Forget(string set)
+        public Task ForgetAsync(string set) => Threads.Run(() =>
         {
             lock (recordLock)
             {
@@ -150,14 +159,10 @@ namespace Toaba
                 File.Delete(Pending(set));
             }
             Flush();
-        }
+        });
 
         /// <summary>Keeps a file from eviction until the game closes, whatever the records say.</summary>
-        public void Hold(string sha256)
-        {
-            lock (held)
-                held.Add(sha256);
-        }
+        public void Hold(string sha256) => held.Add(sha256);
 
         /// <summary>
         /// Runs a download of a file once no other download of it is running, so two downloads
@@ -183,30 +188,31 @@ namespace Toaba
         /// Forgets the sets not in <paramref name="open"/> or, without it, those not opened for
         /// <see cref="SetLifetime"/>, then deletes every file no set's record keeps.
         /// </summary>
-        public void Evict(ICollection<string> open = null)
+        public Task EvictAsync(ICollection<string> open = null)
         {
-            var used = new HashSet<string>();
-            lock (recordLock)
-                foreach (var record in Directory.GetFiles(sets))
-                {
-                    var name = Path.GetFileName(record);
-                    var kept = open?.Contains(name.Substring(0, name.IndexOf('.')))
-                        ?? File.GetLastWriteTimeUtc(record) > DateTime.UtcNow - SetLifetime;
-                    if (!kept)
-                        File.Delete(record);
-                    else if (Read<SetFiles>(record) is { } saved)
-                        used.UnionWith(saved.Files);
-                }
-            foreach (var file in Directory.GetFiles(files))
+            var heldNow = new HashSet<string>(held);
+            return Threads.Run(() =>
             {
-                var sha256 = Path.GetFileNameWithoutExtension(file);
-                if (used.Contains(sha256))
-                    continue;
-                lock (held)
-                    if (!held.Contains(sha256))
+                var used = new HashSet<string>();
+                lock (recordLock)
+                    foreach (var record in Directory.GetFiles(sets))
+                    {
+                        var name = Path.GetFileName(record);
+                        var kept = open?.Contains(name.Substring(0, name.IndexOf('.')))
+                            ?? File.GetLastWriteTimeUtc(record) > DateTime.UtcNow - SetLifetime;
+                        if (!kept)
+                            File.Delete(record);
+                        else if (Read<SetFiles>(record) is { } saved)
+                            used.UnionWith(saved.Files);
+                    }
+                foreach (var file in Directory.GetFiles(files))
+                {
+                    var sha256 = Path.GetFileNameWithoutExtension(file);
+                    if (!used.Contains(sha256) && !heldNow.Contains(sha256))
                         TryDelete(file);
-            }
-            Flush();
+                }
+                Flush();
+            });
         }
 
         public void RequireSpace(long bytes)
@@ -220,16 +226,15 @@ namespace Toaba
         /// Runs <paramref name="work"/> once the store's other turns are done, so none of them
         /// changes its records meanwhile.
         /// </summary>
-        public async Task InTurn(Func<Task> work, CancellationToken cancellation)
+        public async Task<T> InTurn<T>(Func<Task<T>> work, CancellationToken cancellation)
         {
             await turn.WaitAsync(cancellation);
             try
             {
-                await Guarded(async () =>
+                return await Guarded(() =>
                 {
                     CreateFolders();
-                    await work();
-                    return true;
+                    return work();
                 });
             }
             finally
@@ -237,6 +242,12 @@ namespace Toaba
                 turn.Release();
             }
         }
+
+        public Task InTurn(Func<Task> work, CancellationToken cancellation) => InTurn(async () =>
+        {
+            await work();
+            return true;
+        }, cancellation);
 
         /// <summary>Runs a single file's download, at most <see cref="ParallelDownloads"/> of them at once.</summary>
         public async Task<T> FewAtATime<T>(Func<Task<T>> download, CancellationToken cancellation)

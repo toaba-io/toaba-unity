@@ -32,7 +32,7 @@ namespace Toaba
         }
     }
 
-    // Always sends username, so null clears it rather than being left out.
+    // Always sends username, so a null clears it.
     [Preserve]
     internal sealed class UsernameChange
     {

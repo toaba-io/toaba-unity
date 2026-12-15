@@ -21,14 +21,6 @@ namespace Toaba.Tests
             return null;
         }
 
-        /// <summary>Completes at the player's next session change.</summary>
-        public static Task NextChange(PlayersService players)
-        {
-            var changed = new TaskCompletionSource<bool>();
-            players.SessionChanged += () => changed.TrySetResult(true);
-            return changed.Task;
-        }
-
         /// <summary>Whether the task completes within ten seconds.</summary>
         public static async Task<bool> Done(Task task) => await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(10))) == task;
     }

@@ -123,7 +123,7 @@ namespace Toaba
                 {
                     if (!store.HasWholePart(file))
                         await api.DownloadAsync(path(file), store.Part(file.Sha256), Report, token(), cancellation);
-                    return await Threads.RunAsync(() => store.KeepAsync(file.Sha256)) == file.Sha256
+                    return await store.KeepAsync(file.Sha256) == file.Sha256
                         ? null
                         : new ToabaException(ErrorCodes.HashMismatch, $"{file.Label()} doesn't match its SHA-256.");
                 }

@@ -5,30 +5,36 @@ using UnityEngine;
 namespace Toaba
 {
     /// <summary>
-    /// One Toaba app. The static services use the app set in Project Settings → Toaba; create a
-    /// client only to use another app.
+    /// One Toaba app. The static services use the app set in Project Settings → Toaba, and game
+    /// data and player state always follow that app. A client created for another app serves its
+    /// Players, Functions, Status, Clock and Content.
     /// </summary>
     public sealed class ToabaClient
     {
         static ToabaClient shared;
 
         readonly ApiClient api;
-        AppLifecycle lifecycle;
+        readonly SavedValues savedValues;
+        readonly AppLifecycle lifecycle;
         StatusService status;
         ContentService content;
         GameDataService gameData;
         FunctionsService functions;
         StateService state;
 
+        /// <summary>The ID of the client's app.</summary>
         public string AppId { get; }
 
+        /// <summary>The app's player on this device.</summary>
         public PlayersService Players { get; }
 
         /// <summary>Created on first use of it or <see cref="Clock"/>, which starts the first sync.</summary>
-        public StatusService Status => status ??= new StatusService(AppId, api, lifecycle: Lifecycle);
+        public StatusService Status => status ??= new StatusService(AppId, api, lifecycle: lifecycle);
 
+        /// <summary>The app's time from Toaba, synced with <see cref="Status"/>.</summary>
         public ClockService Clock => Status.Clock;
 
+        /// <summary>The app's content buckets.</summary>
         public ContentService Content
         {
             get => content ??= new ContentService(AppId, api);
@@ -38,21 +44,20 @@ namespace Toaba
         /// <summary>Created on first use, for the player's channel.</summary>
         internal GameDataService GameData
         {
-            get => gameData ??= new GameDataService(AppId, api, Players, lifecycle: Lifecycle);
+            get => gameData ??= new GameDataService(AppId, api, Players, lifecycle: lifecycle);
             set => gameData = value;
         }
 
-        public FunctionsService Functions => functions ??= new FunctionsService(api, Players, () => gameData, () => state);
+        /// <summary>The app's functions, called as the player signed in to <see cref="Players"/>.</summary>
+        public FunctionsService Functions => functions ??= new FunctionsService(api, Players, savedValues, () => gameData, () => state);
 
         internal StateService State
         {
-            get => state ??= new StateService(Players, Clock, Lifecycle);
+            get => state ??= new StateService(Players, Clock, lifecycle);
             set => state = value;
         }
 
-        // One for the services, while the game plays.
-        AppLifecycle Lifecycle => lifecycle ??= Application.isPlaying ? AppLifecycle.Create() : null;
-
+        /// <summary>A client for the app with this ID, using its publishable key from the dashboard.</summary>
         public ToabaClient(string appId, string publishableKey)
             : this(Required(appId, nameof(appId)), new ApiClient(Required(publishableKey, nameof(publishableKey))), null)
         {
@@ -62,8 +67,9 @@ namespace Toaba
         {
             AppId = appId;
             this.api = api;
-            Players = new PlayersService(
-                api.WithHeaders(ClientContext.Headers()), store ?? SecureStore.ForPlatform(appId), browser, Lifecycle);
+            savedValues = new SavedValues(store ?? SecureStore.ForPlatform(appId));
+            lifecycle = Application.isPlaying ? AppLifecycle.Create() : null;
+            Players = new PlayersService(api.WithHeaders(ClientContext.Headers()), savedValues, browser, lifecycle);
         }
 
         internal static ToabaClient Shared

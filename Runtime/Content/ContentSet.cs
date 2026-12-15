@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,7 +18,7 @@ namespace Toaba
         readonly FileFetch fetch;
         readonly string tagPath;
         readonly Func<string> token;
-        readonly SharedTask<Manifest> refreshing;
+        readonly SharedTask refreshing;
         Manifest current; // the downloaded release's
         Manifest latest; // the newest seen
         Manifest pending; // the one on disk as pending
@@ -36,11 +35,11 @@ namespace Toaba
             this.tagPath = tagPath;
             this.token = token;
             fetch = new FileFetch(api, store, file => FilePath(((ManifestEntry)file).Path), token);
-            refreshing = new SharedTask<Manifest>(RefreshOnceAsync);
+            refreshing = new SharedTask(RefreshOnceAsync);
             Key = Crypto.Hex(Crypto.Sha256(tagPath));
-            store.Open(Key);
-            current = Manifest.Checked(store.Load<Manifest>(Key, pending: false));
-            pending = Manifest.Checked(store.Load<Manifest>(Key, pending: true));
+            var opened = store.Open<Manifest>(Key);
+            current = Manifest.Checked(opened.Current);
+            pending = Manifest.Checked(opened.Pending);
             latest = pending ?? current;
         }
 
@@ -98,7 +97,7 @@ namespace Toaba
         {
             ContentService.RequireFiles();
             var entries = Under(pathPrefix, (await RefreshAsync(cancellation)).Entries);
-            var missing = await Threads.Run(() => store.Missing(entries));
+            var missing = await store.MissingAsync(entries);
             return new ContentUpdate(
                 entries.Length,
                 entries.Sum(entry => entry.SizeBytes),
@@ -125,7 +124,7 @@ namespace Toaba
         public async Awaitable CleanAsync(CancellationToken cancellation = default)
         {
             ContentService.RequireFiles();
-            await store.InTurn(() => Threads.Run(() => store.Evict()), cancellation);
+            await store.InTurn(() => store.EvictAsync(), cancellation);
         }
 
         /// <summary>Removes the set from the device, keeping the files other sets use.</summary>
@@ -133,14 +132,11 @@ namespace Toaba
         {
             ContentService.RequireFiles();
             await store.InTurn(
-                () =>
+                async () =>
                 {
                     current = latest = pending = null;
-                    return Threads.Run(() =>
-                    {
-                        store.Forget(Key);
-                        store.Evict();
-                    });
+                    await store.ForgetAsync(Key);
+                    await store.EvictAsync();
                 },
                 cancellation);
         }
@@ -151,12 +147,12 @@ namespace Toaba
             {
                 var latestManifest = await RefreshAsync(cancellation);
                 await SavePendingAsync(latestManifest);
-                var missing = await Threads.Run(() => store.Missing(Under(pathPrefix, latestManifest.Entries)));
+                var missing = await store.MissingAsync(Under(pathPrefix, latestManifest.Entries));
                 return (latestManifest, await fetch.FetchAsync(missing.Files, missing.PartBytes, Report(progress), cancellation));
             }, cancellation);
             if (manifest == current)
                 return;
-            await Threads.Run(() => store.Switch(Key, manifest.Hashes(), manifest));
+            await store.SwitchAsync(Key, manifest.Hashes(), manifest);
             current = manifest;
             pending = null;
         }
@@ -188,17 +184,22 @@ namespace Toaba
             if (manifest == current || manifest == pending)
                 return Task.CompletedTask;
             pending = manifest;
-            return Threads.Run(() => store.SavePending(Key, manifest.Hashes(), manifest));
+            return store.SavePendingAsync(Key, manifest.Hashes(), manifest);
         }
 
         // The tag's manifest, from one request for the callers that ask at the same time.
-        Task<Manifest> RefreshAsync(CancellationToken cancellation) => refreshing.RunAsync(cancellation);
+        async Task<Manifest> RefreshAsync(CancellationToken cancellation)
+        {
+            await refreshing.RunAsync(cancellation);
+            return latest;
+        }
 
-        async Task<Manifest> RefreshOnceAsync()
+        async Task RefreshOnceAsync()
         {
             var known = latest;
-            var response = await api.SendAsync("GET", tagPath + "/manifest", accessToken: token(), ifNoneMatch: known?.Etag);
-            return latest = response.Status == 304 ? known : await Threads.Run(() => Manifest.Read(response));
+            var response = await api.SendAsync(
+                "GET", tagPath + "/manifest", accessToken: token(), extra: new RequestOptions { IfNoneMatch = known?.Etag });
+            latest = response.Status == 304 ? known : await Threads.Run(() => Manifest.Read(response));
         }
 
         static Action<long, long> Report(IProgress<ContentProgress> progress) =>
