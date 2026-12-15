@@ -18,6 +18,16 @@ namespace Toaba.Tests
         public const string DeployTime = "2026-11-15T10:42:07.120000Z";
         public const string StatePath = "/v1/state/players/me";
 
+        public GameDataBackend() => GameDefinitions.GameDataSchema_.Register_(definitionsSha256: Definitions);
+
+        /// <summary>Also releases held list requests and the shared client.</summary>
+        public override void Dispose()
+        {
+            ListHeld?.TrySetResult(true);
+            ToabaClient.Shared = null;
+            base.Dispose();
+        }
+
         /// <summary>
         /// A new client of app_1 over the store and this backend's folder, as after the game restarts,
         /// read through the static services.

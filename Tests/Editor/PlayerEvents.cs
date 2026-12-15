@@ -14,6 +14,14 @@ namespace Toaba.Tests
             return changed.Task;
         }
 
+        /// <summary>Counts the session changes from now on.</summary>
+        public static Func<int> Changes(PlayersService players)
+        {
+            var count = 0;
+            players.SessionChanged += () => count++;
+            return () => count;
+        }
+
         /// <summary>The reasons of the sign-outs from now on.</summary>
         public static List<SignOutReason> SignOuts(PlayersService players)
         {

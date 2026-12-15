@@ -61,7 +61,7 @@ namespace Toaba
                 lifecycle.Resumed += () =>
                 {
                     if (snapshot is { } held)
-                        SharedTask.RunInBackground(() => CatchUpOrWarnAsync(async () => await CatchUpAsync(held.Player, await RevisionAsync())));
+                        _ = CatchUpOrWarnAsync(async () => await CatchUpAsync(held.Player, await RevisionAsync()));
                     else if (following && players.IsSignedIn)
                         LoadInBackground();
                 };
@@ -139,13 +139,13 @@ namespace Toaba
 
         void Clear()
         {
-            var held = snapshot != null;
+            var wasLoaded = snapshot != null;
             generation++;
             snapshot = null;
             owner = null;
             answered = default;
             loading.Forget();
-            if (held)
+            if (wasLoaded)
                 Events.Raise(Changed);
         }
 

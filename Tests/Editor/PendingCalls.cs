@@ -15,7 +15,7 @@ namespace Toaba.Tests
         public static PendingCall Call(string key, string name, long age = 60, string route = null, string values = null) => new PendingCall
         {
             Key = key, Name = name, Route = route ?? name, Values = values, Body = "{\"count\":2}",
-            Started = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - age,
+            Started = PlayersService.Now - age,
         };
     }
 }

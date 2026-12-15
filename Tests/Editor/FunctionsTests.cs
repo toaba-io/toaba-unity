@@ -28,16 +28,11 @@ namespace Toaba.Tests
             waits = new List<TimeSpan>();
             warnings = new List<string>();
             store = new MemoryStore();
-            GameDataSchema_.Register_(definitionsSha256: backend.Definitions);
             Launch();
         }
 
         [TearDown]
-        public void TearDown()
-        {
-            ToabaClient.Shared = null;
-            backend.Dispose();
-        }
+        public void TearDown() => backend.Dispose();
 
         void Launch()
         {
@@ -67,7 +62,7 @@ namespace Toaba.Tests
         }
 
         FunctionsService Service(Func<TimeSpan, CancellationToken, Awaitable> wait, Func<double> realtime = null) =>
-            new FunctionsService(new ApiClient("pk_test", backend.Server.Url, wait, realtime), players, new SavedValues(store), () => gameData, () => null);
+            new FunctionsService(new ApiClient("pk_test", backend.Server.Url, wait, realtime), players, new SavedValues(store), () => gameData, () => null, warnings.Add);
 
         static Awaitable Never(TimeSpan wait, CancellationToken cancellation) => new AwaitableCompletionSource().Awaitable;
 

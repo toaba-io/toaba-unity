@@ -28,14 +28,12 @@ namespace Toaba.Tests
             warnings = new List<string>();
             store = new MemoryStore();
             foreground = new Foreground();
-            GameDataSchema_.Register_(definitionsSha256: backend.Definitions);
             Launch();
         }
 
         [TearDown]
         public void TearDown()
         {
-            ToabaClient.Shared = null;
             backend.Dispose();
             foreground.Dispose();
         }
@@ -185,12 +183,11 @@ namespace Toaba.Tests
             StagingDeployed();
             backend.PlayerChannel = "staging";
             await RelaunchedAsync();
-            var downloads = 0;
-            gameData.UpdateDownloaded += () => downloads++;
+            var downloads = GameDataEvents.Downloads(gameData);
 
             await gameData.LoadAsync();
 
-            Assert.That((GameData.Channel, GameData.Bookmark, gameData.HasUpdate, downloads),
+            Assert.That((GameData.Channel, GameData.Bookmark, gameData.HasUpdate, downloads()),
                 Is.EqualTo(("staging", "next-release", false, 0)));
             Assert.That(Keys(), Is.EqualTo(new[] { "Aria II" }));
         }
@@ -282,14 +279,13 @@ namespace Toaba.Tests
             await LoadedAsync(Part(2, 0, Hero(1, "Aria")));
             backend.Target = ("staging", "next-release");
             backend.Deploy("change_1", Part(2, 0, Hero(1, "Aria")));
-            var downloads = 0;
-            gameData.UpdateDownloaded += () => downloads++;
+            var downloads = GameDataEvents.Downloads(gameData);
 
             backend.PlayerChannel = "staging";
             await players.SignInAnonymouslyAsync();
             await gameData.CheckAsync();
 
-            Assert.That((GameData.Channel, GameData.Bookmark, gameData.HasUpdate, downloads), Is.EqualTo(("staging", "next-release", false, 0)));
+            Assert.That((GameData.Channel, GameData.Bookmark, gameData.HasUpdate, downloads()), Is.EqualTo(("staging", "next-release", false, 0)));
             Assert.That(backend.ObjectRequests(), Is.Empty);
 
             Launch();
@@ -422,8 +418,7 @@ namespace Toaba.Tests
         public async Task A_new_deploy_downloads_only_its_changed_part_and_is_used_from_the_next_launch_or_ApplyAsync()
         {
             await LoadedAsync(Part(2, 0, Hero(1, "Aria")), Part(2, 1, Hero(1001, "Cid")));
-            var downloads = 0;
-            gameData.UpdateDownloaded += () => downloads++;
+            var downloads = GameDataEvents.Downloads(gameData);
 
             backend.Deploy("change_2", Part(2, 0, Hero(1, "Aria")), Part(2, 1, Hero(1001, "Cid II")));
             await gameData.CheckAsync();
@@ -431,7 +426,7 @@ namespace Toaba.Tests
             var fetched = backend.ObjectRequests().Select(request => request.Path).ToArray();
             Assert.That(fetched, Has.Length.EqualTo(2));
             Assert.That(fetched, Does.Contain("/objects/" + backend.Parts[(2, 1)]));
-            Assert.That((downloads, gameData.HasUpdate), Is.EqualTo((1, true)));
+            Assert.That((downloads(), gameData.HasUpdate), Is.EqualTo((1, true)));
             var cid = GameData.Get<Hero>(1001);
             Assert.That(Keys(), Is.EqualTo(new[] { "Aria", "Cid" }));
 

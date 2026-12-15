@@ -637,8 +637,7 @@ namespace Toaba.Tests
             await players.ReadyAsync();
 
             players.SwitchProfile("p2");
-            var changes = 0;
-            players.SessionChanged += () => changes++;
+            var changes = PlayerEvents.Changes(players);
             answered.SetResult(true);
 
             async Task RotatedAsync()
@@ -648,7 +647,7 @@ namespace Toaba.Tests
             }
 
             Assert.That(await Expect.Done(RotatedAsync()), Is.True);
-            Assert.That((players.PlayerId, changes), Is.EqualTo(("pl_2", 0)));
+            Assert.That((players.PlayerId, changes()), Is.EqualTo(("pl_2", 0)));
             Assert.That(await players.GetAccessTokenAsync(), Is.EqualTo("at_p2"));
             Assert.That(store.Values["p2"], Does.Contain("rt_p2"));
 

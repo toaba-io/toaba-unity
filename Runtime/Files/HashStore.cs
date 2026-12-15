@@ -101,7 +101,7 @@ namespace Toaba
 
         /// <summary>
         /// Marks a set as opened now, which keeps it for <see cref="SetLifetime"/>, and returns the data
-        /// of its current and pending records; null for one there's none of to read.
+        /// of its current and pending records; null for a record that's missing or unreadable.
         /// </summary>
         public (T Current, T Pending) Open<T>(string set) where T : class
         {

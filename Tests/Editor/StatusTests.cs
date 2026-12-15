@@ -68,10 +68,16 @@ namespace Toaba.Tests
             Assert.That(clock.UtcNow, Is.EqualTo(device));
             Assert.That(clock.TryGetUtcNow(out _), Is.False);
             Assert.That(clock.DeviceSkew, Is.Null);
-            Assert.That(Assert.Throws<ToabaException>(() => clock.NextReset(TimeSpan.Zero, TimeSpan.Zero)).Code, Is.EqualTo(ErrorCodes.ClockNotSynced));
-            Assert.That(Assert.Throws<ToabaException>(() => clock.NextReset(DayOfWeek.Monday, TimeSpan.Zero, TimeSpan.Zero)).Code, Is.EqualTo(ErrorCodes.ClockNotSynced));
-            Assert.That(Assert.Throws<ToabaException>(() => clock.IsOpen(ServerTime, ServerTime.AddHours(1))).Code, Is.EqualTo(ErrorCodes.ClockNotSynced));
-            Assert.That(Assert.Throws<ToabaException>(() => clock.Remaining(ServerTime)).Code, Is.EqualTo(ErrorCodes.ClockNotSynced));
+            var reads = new TestDelegate[]
+            {
+                () => clock.NextReset(TimeSpan.Zero, TimeSpan.Zero),
+                () => clock.NextReset(DayOfWeek.Monday, TimeSpan.Zero, TimeSpan.Zero),
+                () => clock.IsOpen(ServerTime, ServerTime.AddHours(1)),
+                () => clock.Remaining(ServerTime),
+            };
+
+            foreach (var read in reads)
+                Assert.That(Assert.Throws<ToabaException>(read).Code, Is.EqualTo(ErrorCodes.ClockNotSynced));
         }
 
         [Test]

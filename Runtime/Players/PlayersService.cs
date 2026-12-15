@@ -66,7 +66,7 @@ namespace Toaba
         /// <summary>Raised when the session is replaced or ended, which can change <see cref="Channel"/>.</summary>
         internal event Action SessionChanged;
 
-        /// <summary>True from startup when a session was saved on an earlier launch.</summary>
+        /// <summary>Whether a player is signed in; true from startup when a session was saved on an earlier launch.</summary>
         public bool IsSignedIn => session != null;
 
         /// <summary>The signed-in player's ID; null when signed out.</summary>
@@ -347,7 +347,6 @@ namespace Toaba
 
         // Trades a credential for tokens: a 201 answer is the session, a 202 a code to enter first.
         // Callers wait for start-up, which uses this to finish a browser sign-in.
-        // Signing in needs no player and raises SignedIn; linking keeps the signed-in player.
         async Awaitable<ApiResponse> ExchangeAsync(string path, object body, bool linking, CancellationToken cancellation)
         {
             if (exchanging)
@@ -479,8 +478,9 @@ namespace Toaba
 
         void SaveAndUse(Session next)
         {
-            savedValues.Save(Profile, Stamped(next));
-            Use(next);
+            var stamped = Stamped(next);
+            savedValues.Save(Profile, stamped);
+            Use(stamped);
         }
 
         void Use(Session next)

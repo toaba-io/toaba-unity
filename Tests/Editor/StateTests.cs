@@ -40,15 +40,12 @@ namespace Toaba.Tests
             seconds = 1000;
             changes = 0;
             foreground = new Foreground();
-            GameDataSchema_.Register_(definitionsSha256: backend.Definitions);
             Launch();
         }
 
         [TearDown]
         public void TearDown()
         {
-            backend.ListHeld?.TrySetResult(true);
-            ToabaClient.Shared = null;
             backend.Dispose();
             foreground.Dispose();
         }
@@ -474,7 +471,7 @@ namespace Toaba.Tests
         }
 
         [Test]
-        public async Task One_list_failing_adopts_nothing_and_doesnt_fail_the_call_and_the_next_answer_catches_up()
+        public async Task One_list_failing_uses_nothing_and_doesnt_fail_the_call_and_the_next_answer_catches_up()
         {
             backend.Revision = 3;
             backend.Items.Add((1, 10, 3));

@@ -97,7 +97,12 @@ namespace Toaba
         [JsonIgnore]
         public GameDataManifest Manifest;
 
-        /// <summary>The hashes of the deploy's files, once its manifest is read.</summary>
-        public IEnumerable<string> Hashes() => Manifest.Parts().Prepend(ManifestFile).Select(file => file.Sha256);
+        /// <summary>The hashes of the deploy's files; only the manifest file's until the manifest is read.</summary>
+        public IEnumerable<string> Hashes() =>
+            Manifest == null ? new[] { ManifestFile.Sha256 } : Manifest.Parts().Prepend(ManifestFile).Select(file => file.Sha256);
+
+        /// <summary>The same deploy under another channel and bookmark.</summary>
+        public GameDataRecord Relabeled(string channel, string bookmark) =>
+            new GameDataRecord { Channel = channel, Bookmark = bookmark, ManifestFile = ManifestFile, Manifest = Manifest };
     }
 }

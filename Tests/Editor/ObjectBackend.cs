@@ -25,7 +25,7 @@ namespace Toaba.Tests
 
         protected ObjectBackend() => Server = new TestServer { Respond = Answer };
 
-        public void Dispose()
+        public virtual void Dispose()
         {
             Server.Dispose();
             if (Directory.Exists(Folder))

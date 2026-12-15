@@ -46,8 +46,6 @@ namespace Toaba
 
         internal GameDataSnapshot Snapshot => snapshot ?? throw NotLoaded();
 
-        /// <param name="log">Where warnings about reads go; Debug.LogWarning by default.</param>
-        /// <param name="lifecycle">The game's, whose resume starts a check; none in tests.</param>
         internal GameDataService(
             string appId,
             ApiClient api,
@@ -145,7 +143,6 @@ namespace Toaba
             LogLoaded();
         }
 
-        // Returns whether it loaded.
         async Task<bool> LoadFromDeviceAsync(GameDataRecord pendingRecord, GameDataRecord inUse)
         {
             pending = pendingRecord;
@@ -224,9 +221,7 @@ namespace Toaba
             }
             catch (Exception error) when (Recoverable(error))
             {
-                // Without its manifest, only the manifest's file is known.
-                var hashes = record.Manifest == null ? new[] { record.ManifestFile.Sha256 } : record.Hashes();
-                await store.DeleteDamagedAsync(hashes);
+                await store.DeleteDamagedAsync(record.Hashes());
                 throw;
             }
             if (development && schema != null
@@ -295,7 +290,7 @@ namespace Toaba
             var inUse = snapshot.Record;
             if (inUse.Channel == channel && inUse.Bookmark == bookmark)
                 return pending == null ? Task.CompletedTask : DropPendingAsync();
-            var relabeled = new GameDataRecord { Channel = channel, Bookmark = bookmark, ManifestFile = inUse.ManifestFile, Manifest = inUse.Manifest };
+            var relabeled = inUse.Relabeled(channel, bookmark);
             snapshot = snapshot.Deploy.Snapshot(relabeled);
             pending = null;
             return store.SwitchAsync(Key, relabeled.Hashes(), relabeled);
@@ -306,7 +301,6 @@ namespace Toaba
         {
             store.CreateFolders();
             var manifestFile = bookmark.Manifest;
-            // Files no record names yet are kept from eviction until the game closes.
             store.Hold(manifestFile.Sha256);
             var moved = await fetch.FetchAsync(new[] { manifestFile }, store.PartLength(manifestFile), null, CancellationToken.None);
             if (moved != null)

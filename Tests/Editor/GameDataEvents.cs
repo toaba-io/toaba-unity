@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 
 namespace Toaba.Tests
@@ -10,6 +11,14 @@ namespace Toaba.Tests
             var downloaded = new TaskCompletionSource<bool>();
             gameData.UpdateDownloaded += () => downloaded.TrySetResult(true);
             return downloaded.Task;
+        }
+
+        /// <summary>Counts the downloads made in the background from now on.</summary>
+        public static Func<int> Downloads(GameDataService gameData)
+        {
+            var count = 0;
+            gameData.UpdateDownloaded += () => count++;
+            return () => count;
         }
     }
 }
