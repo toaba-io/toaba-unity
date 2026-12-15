@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - Dashboard channel and attribute changes reach the game at launch and on return to the foreground.
 - `Players.ReadyAsync` and `GameData.LoadAsync` wait up to 3 seconds for the saved session's refresh.

@@ -1,6 +1,6 @@
 {
   "name": "io.toaba.sdk",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "displayName": "Toaba",
   "description": "The Unity SDK for Toaba, the platform for live games: player sign-in, server time, game data, functions, the player's state, content downloads and Addressables.",
   "unity": "6000.0",
