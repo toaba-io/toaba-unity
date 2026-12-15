@@ -420,6 +420,17 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task Calls_made_while_signed_out_throw_not_signed_in_and_keep_nothing()
+        {
+            var call = await Expect.Throws<ToabaException>(async () => await Functions.CallAsync("shop/buy"));
+            var resume = await Expect.Throws<ToabaException>(async () => await Functions.ResumeAsync());
+
+            Assert.That((call.Code, resume.Code), Is.EqualTo((ErrorCodes.NotSignedIn, ErrorCodes.NotSignedIn)));
+            Assert.That(FunctionCalls(), Is.Empty);
+            Assert.That(store.Values.Keys.Where(key => key.EndsWith(".calls")), Is.Empty);
+        }
+
+        [Test]
         public async Task Another_players_calls_are_neither_resumed_nor_sent()
         {
             await players.SignInAnonymouslyAsync();

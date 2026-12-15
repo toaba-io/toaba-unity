@@ -394,6 +394,23 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task Entering_an_added_emails_code_after_signing_out_throws_not_signed_in()
+        {
+            server.Answer(201, SessionJson());
+            server.Answer(202, FlowJson);
+            server.Answer(204, "");
+            var players = Launch();
+            await players.SignInAnonymouslyAsync();
+            var added = await players.AddEmailAsync("momo@example.com");
+            await players.SignOutAsync();
+
+            var error = await Expect.Throws<ToabaException>(async () => await added.VerifyAsync("123456"));
+
+            Assert.That(error.Code, Is.EqualTo(ErrorCodes.NotSignedIn));
+            Assert.That(server.Requests, Has.Count.EqualTo(3));
+        }
+
+        [Test]
         public async Task A_rejected_token_is_refreshed_and_the_call_retried()
         {
             server.Answer(201, SessionJson());
@@ -436,6 +453,23 @@ namespace Toaba.Tests
 
             await Expect.Throws<InvalidOperationException>(async () => await players.SignInAnonymouslyAsync());
             Assert.That(server.Requests, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task Calls_that_need_a_player_throw_not_signed_in_while_signed_out()
+        {
+            var players = Launch();
+            var calls = new Func<Task>[]
+            {
+                async () => await players.GetAccessTokenAsync(),
+                async () => await players.GetPlayerAsync(),
+                async () => await players.AddEmailAsync("momo@example.com"),
+                async () => await players.LinkWithBrowserAsync(Provider.Google),
+            };
+
+            foreach (var call in calls)
+                Assert.That((await Expect.Throws<ToabaException>(call)).Code, Is.EqualTo(ErrorCodes.NotSignedIn));
+            Assert.That(server.Requests, Is.Empty);
         }
 
         [Test]
@@ -486,7 +520,7 @@ namespace Toaba.Tests
 
             var error = await Expect.Throws<ToabaException>(async () => await players.GetAccessTokenAsync());
 
-            Assert.That(error.Code, Is.EqualTo("refresh_token_reused"));
+            Assert.That(error.Code, Is.EqualTo(ErrorCodes.NotSignedIn));
             Assert.That(players.IsSignedIn, Is.False);
             Assert.That(reasons, Is.EqualTo(new[] { SignOutReason.SessionEnded }));
             Assert.That(Launch().IsSignedIn, Is.False);
@@ -658,8 +692,9 @@ namespace Toaba.Tests
             store.Values["default"] = other;
             var reasons = PlayerEvents.SignOuts(players);
 
-            await Expect.Throws<ToabaException>(async () => await players.GetAccessTokenAsync());
+            var error = await Expect.Throws<ToabaException>(async () => await players.GetAccessTokenAsync());
 
+            Assert.That(error.Code, Is.EqualTo(ErrorCodes.NotSignedIn));
             Assert.That(players.IsSignedIn, Is.False);
             Assert.That(reasons, Is.EqualTo(new[] { SignOutReason.SessionEnded }));
             Assert.That(store.Values["default"], Is.EqualTo(other));

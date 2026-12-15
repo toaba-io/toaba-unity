@@ -31,9 +31,12 @@ namespace Toaba
         }
 
         /// <summary>
-        /// Enters the code the player received. A wrong or expired code throws ToabaException with
-        /// <see cref="ErrorCodes.InvalidCode"/>, and the player can try again.
+        /// Enters the code the player received.
         /// </summary>
+        /// <exception cref="ToabaException">
+        /// <see cref="ErrorCodes.InvalidCode"/> for a wrong or expired code, and the player can try again;
+        /// <see cref="ErrorCodes.NotSignedIn"/> when the code adds an email and no player is signed in.
+        /// </exception>
         public Awaitable VerifyAsync(string code, CancellationToken cancellation = default) =>
             players.VerifyAsync(this, code, cancellation);
     }

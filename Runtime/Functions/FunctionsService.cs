@@ -66,9 +66,8 @@ namespace Toaba
         /// The function's own error code, or <c>insufficient_quantity</c>, <c>not_found</c>,
         /// <c>record_limit_exceeded</c>, <c>game_data_changed</c>, <c>validation_failed</c>,
         /// <c>function_failed</c>, <c>function_not_found</c> or <c>invocation_limit_reached</c>;
-        /// <c>network_error</c> after two minutes without an answer.
+        /// <c>network_error</c> after two minutes without an answer; <see cref="ErrorCodes.NotSignedIn"/> when no player is signed in.
         /// </exception>
-        /// <exception cref="InvalidOperationException">When no player is signed in.</exception>
         public Awaitable<T> CallAsync<T>(string name, object args = null, CancellationToken cancellation = default) =>
             CallAsync<T>(name, null, args, cancellation);
 
@@ -100,7 +99,7 @@ namespace Toaba
         /// the connection comes back. A call that gets no answer stays for next time; calls older than
         /// about a day are dropped. Cancelled, it returns the answers it got so far.
         /// </summary>
-        /// <exception cref="InvalidOperationException">When no player is signed in.</exception>
+        /// <exception cref="ToabaException"><see cref="ErrorCodes.NotSignedIn"/> when no player is signed in.</exception>
         public async Awaitable<IReadOnlyList<ResumedCall>> ResumeAsync(CancellationToken cancellation = default)
         {
             var player = await players.SignedInPlayerAsync();

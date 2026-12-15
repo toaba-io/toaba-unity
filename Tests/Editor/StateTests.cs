@@ -178,6 +178,14 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task Loading_while_signed_out_throws_not_signed_in()
+        {
+            var error = await Expect.Throws<ToabaException>(async () => await State.LoadAsync());
+
+            Assert.That(error.Code, Is.EqualTo(ErrorCodes.NotSignedIn));
+        }
+
+        [Test]
         public void Reads_before_loading_throw_state_not_loaded()
         {
             var reads = new TestDelegate[]

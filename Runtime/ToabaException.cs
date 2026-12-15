@@ -5,7 +5,10 @@ using Newtonsoft.Json.Linq;
 namespace Toaba
 {
     /// <summary>
-    /// Thrown by every SDK call that fails. A cancelled call throws OperationCanceledException.
+    /// Thrown when a call fails or comes before what it needs: a signed-in player, loaded data or a
+    /// synced clock. A cancelled call throws OperationCanceledException. A call the code makes wrongly,
+    /// such as with a bad argument or while another sign-in runs, throws ArgumentException or
+    /// InvalidOperationException.
     /// </summary>
     public sealed class ToabaException : Exception
     {
@@ -127,6 +130,15 @@ namespace Toaba
         /// <summary>The player's state was read before <see cref="State.LoadAsync"/> completed.</summary>
         public const string StateNotLoaded = "state_not_loaded";
 
+        /// <summary>The call needs a signed-in player, and no player is signed in.</summary>
+        public const string NotSignedIn = "not_signed_in";
+
+        /// <summary>
+        /// The clock was read while <see cref="Clock.IsSynced"/> is false: before its first sync,
+        /// or after a resume found the device clock moved.
+        /// </summary>
+        public const string ClockNotSynced = "clock_not_synced";
+
         /// <summary>The function removed more of an item than the player has. Nothing the call did is kept.</summary>
         public const string InsufficientQuantity = "insufficient_quantity";
 
@@ -165,7 +177,7 @@ namespace Toaba
         internal const string Forbidden = "forbidden";
         internal const string NamesClash = "names_clash";
 
-        // Handled by the SDK itself.
+        // Answers the SDK acts on. The ones that end the session reach the game as NotSignedIn.
         internal const string InvalidAccessToken = "invalid_access_token";
         internal const string SessionBusy = "session_busy";
         internal const string InvalidRefreshToken = "invalid_refresh_token";

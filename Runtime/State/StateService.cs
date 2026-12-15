@@ -75,8 +75,9 @@ namespace Toaba
         /// state of a player who signs in next is loaded in place of the last one's. Awaiting it
         /// after a sign-in joins a load under way and throws its error.
         /// </summary>
-        /// <exception cref="ToabaException"><c>network_error</c> when the state couldn't be read.</exception>
-        /// <exception cref="InvalidOperationException">When no player is signed in.</exception>
+        /// <exception cref="ToabaException">
+        /// <c>network_error</c> when the state couldn't be read; <see cref="ErrorCodes.NotSignedIn"/> when no player is signed in.
+        /// </exception>
         public async Awaitable LoadAsync(CancellationToken cancellation = default) => await loading.RunAsync(cancellation);
 
         internal Task AnsweredAsync(string player, string revision, string changed) =>

@@ -152,9 +152,11 @@ namespace Toaba
         }
 
         /// <summary>
-        /// Signs in as a new guest player. Throws InvalidOperationException when a player is
-        /// signed in, because the guest's progress would be lost.
+        /// Signs in as a new guest player.
         /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// When a player is signed in, because the guest's progress would be lost.
+        /// </exception>
         public async Awaitable SignInAnonymouslyAsync(CancellationToken cancellation = default) =>
             await SignInAsync(null, new { Anonymous = true }, cancellation);
 
@@ -178,22 +180,28 @@ namespace Toaba
         /// Gives the signed-in guest an email address, emailing a code to confirm it. The player
         /// keeps their ID and progress.
         /// </summary>
+        /// <exception cref="ToabaException"><see cref="ErrorCodes.NotSignedIn"/> when no player is signed in.</exception>
         public Awaitable<EmailVerification> AddEmailAsync(string email, CancellationToken cancellation = default) =>
             LinkAsync(email, new { Provider = Provider.Email, Email = email }, cancellation);
 
         /// <summary>Adds a Google or Apple account to the signed-in player, who keeps their ID and progress.</summary>
+        /// <exception cref="ToabaException"><see cref="ErrorCodes.NotSignedIn"/> when no player is signed in.</exception>
         public Awaitable<EmailVerification> LinkIdTokenAsync(
             string provider, string idToken, string nonce = null, CancellationToken cancellation = default) =>
             LinkAsync(null, new { Provider = provider, IdToken = idToken, Nonce = nonce }, cancellation);
 
         /// <summary>The player's ways to sign in, oldest first.</summary>
+        /// <exception cref="ToabaException"><see cref="ErrorCodes.NotSignedIn"/> when no player is signed in.</exception>
         public async Awaitable<Identity[]> GetIdentitiesAsync(CancellationToken cancellation = default) =>
             (await SendAuthorizedAsync("GET", "/v1/auth/players/me/identities", null, cancellation)).Data<Identity[]>();
 
         /// <summary>
-        /// Removes a way to sign in. The last one can't be removed: that throws ToabaException
-        /// with <see cref="ErrorCodes.LastIdentity"/>.
+        /// Removes a way to sign in. The player keeps at least one.
         /// </summary>
+        /// <exception cref="ToabaException">
+        /// <see cref="ErrorCodes.LastIdentity"/> for the player's last way to sign in;
+        /// <see cref="ErrorCodes.NotSignedIn"/> when no player is signed in.
+        /// </exception>
         public async Awaitable UnlinkAsync(Identity identity, CancellationToken cancellation = default) =>
             await SendAuthorizedAsync(
                 "DELETE", $"/v1/auth/players/me/identities/{Uri.EscapeDataString(identity.Id)}", null, cancellation);
@@ -202,21 +210,27 @@ namespace Toaba
         /// The player's access token, for your own servers. It's refreshed first when it expires
         /// within 5 minutes.
         /// </summary>
+        /// <exception cref="ToabaException"><see cref="ErrorCodes.NotSignedIn"/> when no player is signed in.</exception>
         public async Awaitable<string> GetAccessTokenAsync() => (await FreshSessionAsync()).AccessToken;
 
         /// <summary>The signed-in player's account, read from Toaba.</summary>
+        /// <exception cref="ToabaException"><see cref="ErrorCodes.NotSignedIn"/> when no player is signed in.</exception>
         public async Awaitable<Player> GetPlayerAsync(CancellationToken cancellation = default) =>
             (await SendAuthorizedAsync("GET", "/v1/auth/players/me", null, cancellation)).Data<Player>();
 
         /// <summary>
-        /// Sets the username shared by the player's apps, or clears it with null. A name in use
-        /// throws ToabaException with <see cref="ErrorCodes.UsernameTaken"/>.
+        /// Sets the username shared by the player's apps, or clears it with null.
         /// </summary>
+        /// <exception cref="ToabaException">
+        /// <see cref="ErrorCodes.UsernameTaken"/> for a name in use; <see cref="ErrorCodes.NotSignedIn"/>
+        /// when no player is signed in.
+        /// </exception>
         public async Awaitable<Player> SetUsernameAsync(string username, CancellationToken cancellation = default) =>
             (await SendAuthorizedAsync(
                 "PATCH", "/v1/auth/players/me", new UsernameChange { Username = username }, cancellation)).Data<Player>();
 
         /// <summary>Deletes the player's account in this app and signs them out.</summary>
+        /// <exception cref="ToabaException"><see cref="ErrorCodes.NotSignedIn"/> when no player is signed in.</exception>
         public async Awaitable DeleteAccountAsync(CancellationToken cancellation = default)
         {
             await SendAuthorizedAsync("DELETE", "/v1/auth/players/me", null, cancellation);
@@ -275,7 +289,7 @@ namespace Toaba
             catch (ToabaException error) when (error.Code == ErrorCodes.InvalidAccessToken)
             {
                 // Another call may have refreshed meanwhile; refreshing from the old token would end the session.
-                var next = session != null && session != used ? session : await RefreshAsync(used);
+                var next = session == null ? throw NoPlayer() : session != used ? session : await RefreshAsync(used);
                 return await api.SendAsync(method, path, body, next.AccessToken, cancellation, extra: extra);
             }
         }
@@ -360,7 +374,7 @@ namespace Toaba
             }
         }
 
-        static InvalidOperationException NoPlayer() => new InvalidOperationException("No player is signed in.");
+        static ToabaException NoPlayer() => new ToabaException(ErrorCodes.NotSignedIn, "No player is signed in.");
 
         static InvalidOperationException SignInRunning() => new InvalidOperationException("Wait for the sign-in to finish.");
 
@@ -416,7 +430,7 @@ namespace Toaba
                 {
                     if (session == current)
                         Clear(SignOutReason.SessionEnded);
-                    throw new ToabaException(ErrorCodes.SessionExpired, "Another copy of the game signed a different player in on this device.");
+                    throw new ToabaException(ErrorCodes.NotSignedIn, "Another copy of the game signed a different player in on this device.");
                 }
                 Session refreshed;
                 try
@@ -428,7 +442,7 @@ namespace Toaba
                 {
                     if (session == current)
                         ForgetAndClear(SignOutReason.SessionEnded);
-                    throw;
+                    throw new ToabaException(ErrorCodes.NotSignedIn, "Toaba ended the session.", error.Status, requestId: error.RequestId);
                 }
                 var kept = savedValues.Load<Session>(profile);
                 if (kept?.RefreshToken == saved.RefreshToken || kept == null && session == current)

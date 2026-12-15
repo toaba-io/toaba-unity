@@ -27,6 +27,7 @@ namespace Toaba
         /// Adds an account to the signed-in player through the provider's page. The player keeps their
         /// ID and progress.
         /// </summary>
+        /// <exception cref="ToabaException"><see cref="ErrorCodes.NotSignedIn"/> when no player is signed in.</exception>
         public Awaitable<EmailVerification> LinkWithBrowserAsync(string provider, CancellationToken cancellation = default) =>
             BrowserAsync(provider, linking: true, cancellation);
 

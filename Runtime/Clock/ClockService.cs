@@ -51,7 +51,7 @@ namespace Toaba
 
         DateTimeOffset SyncedNow => TryGetUtcNow(out var now)
             ? now
-            : throw new InvalidOperationException("The clock isn't synced: check IsSynced first.");
+            : throw new ToabaException(ErrorCodes.ClockNotSynced, "The clock isn't synced: check IsSynced first.");
 
         internal ClockService(StatusService status, ApiClient api, Func<DateTimeOffset> device = null)
         {
@@ -78,27 +78,33 @@ namespace Toaba
         /// </summary>
         public Awaitable SyncAsync(CancellationToken cancellation = default) => status.SyncAsync(cancellation);
 
-        /// <summary>The next daily reset at <paramref name="timeOfDay"/> in <see cref="UtcOffset"/>. Throws until synced.</summary>
+        /// <summary>The next daily reset at <paramref name="timeOfDay"/> in <see cref="UtcOffset"/>.</summary>
+        /// <exception cref="ToabaException"><see cref="ErrorCodes.ClockNotSynced"/> until synced.</exception>
         public DateTimeOffset NextReset(TimeSpan timeOfDay) => Next(null, timeOfDay, UtcOffset);
 
-        /// <summary>The next weekly reset on <paramref name="day"/> at <paramref name="timeOfDay"/> in <see cref="UtcOffset"/>. Throws until synced.</summary>
+        /// <summary>The next weekly reset on <paramref name="day"/> at <paramref name="timeOfDay"/> in <see cref="UtcOffset"/>.</summary>
+        /// <exception cref="ToabaException"><see cref="ErrorCodes.ClockNotSynced"/> until synced.</exception>
         public DateTimeOffset NextReset(DayOfWeek day, TimeSpan timeOfDay) => Next(day, timeOfDay, UtcOffset);
 
-        /// <summary>The next daily reset at <paramref name="timeOfDay"/> in <paramref name="utcOffset"/>. Throws until synced.</summary>
+        /// <summary>The next daily reset at <paramref name="timeOfDay"/> in <paramref name="utcOffset"/>.</summary>
+        /// <exception cref="ToabaException"><see cref="ErrorCodes.ClockNotSynced"/> until synced.</exception>
         public DateTimeOffset NextReset(TimeSpan timeOfDay, TimeSpan utcOffset) => Next(null, timeOfDay, utcOffset);
 
-        /// <summary>The next weekly reset on <paramref name="day"/> at <paramref name="timeOfDay"/> in <paramref name="utcOffset"/>. Throws until synced.</summary>
+        /// <summary>The next weekly reset on <paramref name="day"/> at <paramref name="timeOfDay"/> in <paramref name="utcOffset"/>.</summary>
+        /// <exception cref="ToabaException"><see cref="ErrorCodes.ClockNotSynced"/> until synced.</exception>
         public DateTimeOffset NextReset(DayOfWeek day, TimeSpan timeOfDay, TimeSpan utcOffset) =>
             Next(day, timeOfDay, utcOffset);
 
-        /// <summary>Whether now is at or after <paramref name="start"/> and before <paramref name="end"/>. Throws until synced.</summary>
+        /// <summary>Whether now is at or after <paramref name="start"/> and before <paramref name="end"/>.</summary>
+        /// <exception cref="ToabaException"><see cref="ErrorCodes.ClockNotSynced"/> until synced.</exception>
         public bool IsOpen(DateTimeOffset start, DateTimeOffset end)
         {
             var now = SyncedNow;
             return start <= now && now < end;
         }
 
-        /// <summary>The time left until <paramref name="end"/>, or zero once it's passed. Throws until synced.</summary>
+        /// <summary>The time left until <paramref name="end"/>, or zero once it's passed.</summary>
+        /// <exception cref="ToabaException"><see cref="ErrorCodes.ClockNotSynced"/> until synced.</exception>
         public TimeSpan Remaining(DateTimeOffset end)
         {
             var left = end - SyncedNow;
