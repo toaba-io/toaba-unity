@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
@@ -10,7 +11,8 @@ namespace Toaba.Editor
 {
     /// <summary>
     /// Keeps the function invocations up to date with the functions project, as Unity keeps scripts
-    /// compiled: when the editor loads or gets focus, a project changed since its last check builds in
+    /// compiled: when the editor loads, and when Unity imports the project's files or, for a project
+    /// it doesn't import, when the editor gets focus, a project changed since its last check builds in
     /// the background and its invocations are written again. A failed build leaves them as they were.
     /// </summary>
     [InitializeOnLoad]
@@ -33,11 +35,17 @@ namespace Toaba.Editor
                 return;
             EditorApplication.focusChanged += focused =>
             {
-                if (focused)
+                if (focused && Project() is { } project && !FunctionsProject.Imported(project))
                     Check();
             };
             EditorApplication.delayCall += () => Check();
         }
+
+        internal static string Project() => ToabaSettings.Load()?.FunctionsProject is { Length: > 0 } set ? set : null;
+
+        /// <summary>Whether Unity imported, deleted or moved a file of the project.</summary>
+        internal static bool Touched(string project, IEnumerable<string> assets) =>
+            project != null && assets.Any(asset => asset.StartsWith(project + "/", StringComparison.Ordinal));
 
         /// <summary>The project's last check, or null when it had none.</summary>
         public static FunctionsCheck LastCheck(string project) => check?.Project == project ? check : null;
@@ -58,7 +66,7 @@ namespace Toaba.Editor
                 again = true;
                 return;
             }
-            var project = ToabaSettings.Load()?.FunctionsProject is { Length: > 0 } set ? set : null;
+            var project = Project();
             if (Application.isBatchMode || project == null || !EditorJob.Idle || FunctionsProject.Problem(project) != null)
                 return;
             var edited = FunctionsProject.LastEdit(project);
@@ -107,6 +115,19 @@ namespace Toaba.Editor
             EditorUserSettings.GetConfigValue(key) is { Length: > 0 } json ? JsonConvert.DeserializeObject<T>(json) : null;
 
         static void Save(string key, object value) => EditorUserSettings.SetConfigValue(key, JsonConvert.SerializeObject(value));
+    }
+
+    internal sealed class FunctionsImports : AssetPostprocessor
+    {
+        static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom)
+        {
+            var assets = imported.Concat(deleted).Concat(moved).Concat(movedFrom).ToList();
+            EditorApplication.delayCall += () =>
+            {
+                if (FunctionsWatch.Touched(FunctionsWatch.Project(), assets))
+                    FunctionsWatch.Check();
+            };
+        }
     }
 
     /// <summary>What the last build of the functions project found, kept in the Unity project's user settings.</summary>

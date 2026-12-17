@@ -17,10 +17,11 @@ namespace Toaba.Editor
     internal static class FunctionsProject
     {
         internal const string DotnetKey = "Toaba.Dotnet";
-        internal const string Created = "Functions";
+        internal const string Created = "Assets/Functions";
         internal const string Types = "GameData";
         internal const string Sample = "Greetings.cs";
-        const string Ignored = "bin/\nobj/\n";
+        const string Excluded = "Functions.asmdef";
+        const string Props = "Directory.Build.props";
         const string PackageVersion = "0.4.0";
         const string Description = "Temp/ToabaFunctions.json";
 
@@ -39,6 +40,26 @@ namespace Toaba.Editor
 </Project>
 ";
 
+        const string ExcludedAssembly = @"{
+    ""name"": ""Functions"",
+    ""autoReferenced"": false,
+    ""noEngineReferences"": true,
+    ""defineConstraints"": [
+        ""TOABA_FUNCTIONS_PROJECT""
+    ]
+}
+";
+
+        const string BuildProps = @"<Project>
+
+  <PropertyGroup>
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <ArtifactsPath>$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildThisFileDirectory), ProjectSettings/ProjectVersion.txt))/Library/Toaba/Functions</ArtifactsPath>
+  </PropertyGroup>
+
+</Project>
+";
+
         const string SampleFunction = @"using Toaba.Functions;
 
 public static class Greetings
@@ -52,31 +73,49 @@ public static class Greetings
 }
 ";
 
-        /// <summary>Writes a project file, a sample function and a .gitignore into a new folder named Functions in <paramref name="root"/>, and answers the folder.</summary>
+        /// <summary>Writes a project file and a sample function into a new folder Assets/Functions of the Unity project in <paramref name="root"/>, kept out of the game, and answers the folder.</summary>
         public static string Create(string root)
         {
             var folder = Path.Combine(root, Created);
             if (Directory.Exists(folder))
                 throw new InvalidOperationException(
-                    $"A folder named {Created} is already next to Assets. Pick it with Use existing, or rename it and create the project again.");
+                    $"A folder {Created} is already there. Pick it with Use existing, or rename it and create the project again.");
             Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, Created + ".csproj"), ProjectFile);
+            File.WriteAllText(Path.Combine(folder, "Functions.csproj"), ProjectFile);
             File.WriteAllText(Path.Combine(folder, Sample), SampleFunction);
-            File.WriteAllText(Path.Combine(folder, ".gitignore"), Ignored);
+            Exclude(folder);
             return folder;
+        }
+
+        /// <summary>
+        /// Adds what the folder lacks of an assembly definition Unity never compiles and the props
+        /// that put dotnet's builds in the Unity project's Library.
+        /// </summary>
+        static void Exclude(string folder)
+        {
+            foreach (var (name, content) in new[] { (Excluded, ExcludedAssembly), (Props, BuildProps) })
+                if (!File.Exists(Path.Combine(folder, name)))
+                    File.WriteAllText(Path.Combine(folder, name), content);
+        }
+
+        /// <summary>Whether Unity imports the folder, given relative to the Unity project.</summary>
+        public static bool Imported(string relative)
+        {
+            var names = relative.Replace('\\', '/').Split('/');
+            return names[0] is "Assets" or "Packages"
+                   && !names.Any(name => name.EndsWith("~", StringComparison.Ordinal) || name.StartsWith(".", StringComparison.Ordinal));
         }
 
         /// <summary>The folder the game data types go to in the project, or null when no project is set.</summary>
         public static string TypesFolder(string project) => string.IsNullOrEmpty(project) ? null : Path.Combine(project, Types);
 
-        /// <summary>The picked folder relative to the Unity project in <paramref name="root"/>, once it holds one project that Unity doesn't compile.</summary>
+        /// <summary>The picked folder relative to the Unity project in <paramref name="root"/>, once it holds one project. A folder Unity imports gets what keeps it out of the game.</summary>
         public static string Use(string root, string picked)
         {
             var relative = Path.GetRelativePath(root, picked).Replace('\\', '/');
-            var names = relative.Split('/');
-            if (names[0] is "Assets" or "Packages" && !names.Any(name => name.EndsWith("~", StringComparison.Ordinal) || name.StartsWith(".", StringComparison.Ordinal)))
-                throw new InvalidOperationException("Unity compiles what is in Assets. Move the functions project next to Assets, then pick it again.");
             Find(picked);
+            if (Imported(relative))
+                Exclude(picked);
             return relative;
         }
 
@@ -110,7 +149,7 @@ public static class Greetings
 
         /// <summary>
         /// When the project's sources last changed: its .cs files, its project file and its folders,
-        /// whose time moves when a file is added or deleted. Builds in bin and obj don't count.
+        /// whose time moves when a file is added or deleted. Builds in bin and obj and Unity's .meta files don't count.
         /// </summary>
         public static DateTime LastEdit(string project) =>
             new FileSystemEnumerable<DateTime>(

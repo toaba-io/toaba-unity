@@ -37,7 +37,7 @@ namespace Toaba.Tests
         }
 
         [Test]
-        public void The_last_edit_is_the_newest_source_or_folder_outside_bin_and_obj()
+        public void The_last_edit_is_the_newest_source_or_folder_outside_bin_and_obj_and_meta_files_dont_count()
         {
             Put("Functions.csproj", 1);
             Put("Greetings.cs", 2);
@@ -47,6 +47,9 @@ namespace Toaba.Tests
             Put("bin/Debug/Functions.dll", 60);
             Put("obj/project.assets.json", 60);
             Put("obj/Debug/Functions.AssemblyInfo.cs", 60);
+            Put("Greetings.cs.meta", 70);
+            Put("Shop.meta", 70);
+            Put("Functions.asmdef.meta", 70);
             Settle();
 
             Assert.That(FunctionsProject.LastEdit(project), Is.EqualTo(Start.AddMinutes(4)));
@@ -56,6 +59,21 @@ namespace Toaba.Tests
 
             Directory.SetLastWriteTimeUtc(Path.Combine(project, "Shop"), Start.AddMinutes(6));
             Assert.That(FunctionsProject.LastEdit(project), Is.EqualTo(Start.AddMinutes(6)));
+        }
+
+        [Test]
+        public void Unity_importing_a_file_of_the_project_checks_it()
+        {
+            Assert.That(new[]
+            {
+                FunctionsWatch.Touched("Assets/Functions", new[] { "Assets/Toaba/Generated/Functions/Shop.g.cs", "Assets/Functions/Greetings.cs" }),
+                FunctionsWatch.Touched("Assets/Functions", new[] { "Assets/Functions/GameData/Hero.g.cs" }),
+                FunctionsWatch.Touched("Assets/Functions", new[] { "Assets/Functions", "Assets/FunctionsOld/Greetings.cs" }),
+                FunctionsWatch.Touched("Functions", new[] { "Assets/Functions/Greetings.cs" }),
+                FunctionsWatch.Touched(null, new[] { "Assets/Functions/Greetings.cs" }),
+            }, Is.EqualTo(new[] { true, true, false, false, false }));
+            Assert.That(new[] { "Assets/Functions", "Packages/Tools/Functions", "Functions", "Assets/Functions~", "Assets/.functions", "../Server" }
+                .Select(FunctionsProject.Imported), Is.EqualTo(new[] { true, true, false, false, false, false }));
         }
 
         [Test]

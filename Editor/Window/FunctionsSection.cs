@@ -55,7 +55,7 @@ namespace Toaba.Editor
         {
             if (problem == null)
                 WindowGui.Muted(
-                    "Functions are a .NET project next to Assets. Create one with a sample function and the game data types, or use the one you have.");
+                    "Functions are a .NET project in Assets/Functions, which Unity leaves out of the game. Create one with a sample function and the game data types, or use the one you have.");
             else
                 WindowGui.Notice(problem, MessageType.Warning);
             GUILayout.Space(8);
@@ -164,6 +164,7 @@ namespace Toaba.Editor
                 ToabaWindow.SetSetting(settings, "functionsProject", FunctionsProject.Use(root, picked));
                 found = default;
                 result.Set(false, null);
+                AssetDatabase.Refresh();
                 FunctionsWatch.Check();
             }
             catch (InvalidOperationException error)
@@ -174,7 +175,9 @@ namespace Toaba.Editor
         }
 
         static string Shown(string project) =>
-            Path.Combine(Path.GetFileName(Directory.GetCurrentDirectory()), project).Replace('\\', '/');
+            (project.StartsWith("Assets/", StringComparison.Ordinal) || project.StartsWith("Packages/", StringComparison.Ordinal)
+                ? project
+                : Path.Combine(Path.GetFileName(Directory.GetCurrentDirectory()), project)).Replace('\\', '/');
 
         static void Open(string project) =>
             CodeEditor.CurrentEditor.OpenProject(
@@ -190,21 +193,22 @@ namespace Toaba.Editor
                 FunctionsProject.Create(Directory.GetCurrentDirectory());
                 ToabaWindow.SetSetting(settings, "functionsProject", FunctionsProject.Created);
                 found = default;
-                var created = $"Toaba created the functions project in {Shown(FunctionsProject.Created)}, next to Assets, "
-                              + $"with a sample function in {FunctionsProject.Sample}. Open opens it in your code editor";
-                var types = FunctionsProject.TypesFolder(FunctionsProject.Created);
+                var created = $"Toaba created the functions project in {FunctionsProject.Created} with a sample function in {FunctionsProject.Sample}";
+                const string open = "Open opens it in your code editor.";
+                var types = FunctionsProject.TypesFolder(FunctionsProject.Created).Replace('\\', '/');
                 var generator = new GameDataGenerator(EditorLogin.Current, settings.AppId, settings.GameDataBookmark, settings.GameDataNamespace);
                 try
                 {
                     await generator.GenerateAsync(types, cancellation);
-                    return $"{created}, with the game data types in {types}.";
+                    return $"{created} and the game data types in {types}. {open}";
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
-                    return $"{created}.\n{generator.Explain(error)}\nGenerate code under Game data then writes the types into {types}.";
+                    return $"{created}. {open}\n{generator.Explain(error)}\nGenerate code under Game data then writes the types into {types}.";
                 }
             }, error => error.Message);
             result.Set(failed, line);
+            AssetDatabase.Refresh();
             repaint();
             FunctionsWatch.Check();
         }
@@ -236,6 +240,7 @@ namespace Toaba.Editor
             result.Set(failed, line ?? carryOn);
             served.Reload();
             repaint();
+            FunctionsWatch.Check();
         }
     }
 }
