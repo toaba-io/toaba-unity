@@ -376,6 +376,9 @@ namespace Toaba.Http
             ETag = etag;
         }
 
+        /// <summary>The body as it came, for answers that are text.</summary>
+        public string Text => body;
+
         public T Data<T>() => Body<Envelope<T>>() is { } envelope ? envelope.Data : throw Unreadable();
 
         /// <summary>The body as <typeparamref name="T"/>, for answers without a data envelope.</summary>

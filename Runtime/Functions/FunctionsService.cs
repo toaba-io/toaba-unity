@@ -51,7 +51,7 @@ namespace Toaba
 
         /// <summary>
         /// Calls the function <paramref name="name"/>, which carries its route's values, such as
-        /// <c>players/42/score</c>, and returns its answer as <typeparamref name="T"/>. The fields of
+        /// <c>players/42/score</c>, and returns its answer as <typeparamref name="T"/>, or as its text for <c>string</c>. The fields of
         /// <paramref name="args"/>, or its entries when it is a dictionary, are the function's parameters,
         /// by name; null ones are left out. The function runs once per call, even when the connection
         /// drops: the SDK asks again, for up to about two minutes, and gets the same answer. If a call
@@ -85,7 +85,9 @@ namespace Toaba
         /// <exception cref="ArgumentException">When a value of the route is missing or empty.</exception>
         public async Awaitable<T> CallAsync<T>(
             string route, IReadOnlyDictionary<string, object> routeValues, object args, CancellationToken cancellation) =>
-            (await SendAsync(route, routeValues, args, cancellation)).Body<T>();
+            await SendAsync(route, routeValues, args, cancellation) is var answer && typeof(T) == typeof(string)
+                ? (T)(object)answer.Text
+                : answer.Body<T>();
 
         /// <inheritdoc cref="CallAsync{T}(string, IReadOnlyDictionary{string, object}, object, CancellationToken)"/>
         public async Awaitable CallAsync(

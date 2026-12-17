@@ -469,6 +469,15 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task A_function_that_returns_a_string_answers_its_text()
+        {
+            await players.SignInAnonymouslyAsync();
+            backend.Functions = _ => TestServer.Response.Text(200, "Hello Momoiro");
+
+            Assert.That(await Functions.CallAsync<string>("hello", new { Name = "Momoiro" }), Is.EqualTo("Hello Momoiro"));
+        }
+
+        [Test]
         public async Task A_function_called_with_another_channels_game_data_warns_once_in_development()
         {
             DeployHero("change_1", "Aria");

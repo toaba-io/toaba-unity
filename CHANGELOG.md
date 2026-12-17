@@ -6,6 +6,7 @@
 - Tools → Toaba → Open Window picks the app and the game data bookmark, and generates its code.
 - The Toaba window opens when the editor starts, unless Show at startup is off.
 - The window's Functions card creates the project in Assets/Functions and deploys it; invocations update as you edit.
+- Invoking a function that returns a string gives its text.
 
 ## 0.6.0
 
