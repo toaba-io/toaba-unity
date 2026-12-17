@@ -97,6 +97,18 @@ namespace Toaba.Editor
 
         public static void Muted(string text) => GUILayout.Label(text, Style.About);
 
+        public static void Notice(string text, MessageType type) =>
+            GUILayout.Label(new GUIContent(text, NoticeIcon(type)), Style.Notice);
+
+        static Texture NoticeIcon(MessageType type) =>
+            type switch
+            {
+                MessageType.Error => EditorGUIUtility.IconContent("console.erroricon").image,
+                MessageType.Warning => EditorGUIUtility.IconContent("console.warnicon").image,
+                MessageType.Info => EditorGUIUtility.IconContent("console.infoicon").image,
+                _ => null,
+            };
+
         /// <summary>A line that may hold &lt;b&gt;, with a button that reads what it says again.</summary>
         public static void Line(string text, Action refresh)
         {
@@ -165,7 +177,7 @@ namespace Toaba.Editor
         public static void Result(ResultLine result)
         {
             if (result.Line != null)
-                EditorGUILayout.HelpBox(result.Line, result.Failed ? MessageType.Error : MessageType.Info);
+                Notice(result.Line, result.Failed ? MessageType.Error : MessageType.Info);
         }
 
         public static string Ago(TimeSpan elapsed) =>
@@ -179,14 +191,15 @@ namespace Toaba.Editor
             EditorGUI.SelectableLabel(
                 EditorGUI.PrefixLabel(EditorGUILayout.GetControlRect(true), EditorGUIUtility.TrTempContent(label)), value);
 
-        /// <summary>A value with a small button after it, such as one that changes it.</summary>
-        public static void Value(string label, string value, string button, Action pressed)
+        /// <summary>A value with small buttons after it, such as one that changes it.</summary>
+        public static void Value(string label, string value, params (string Text, Action Pressed)[] buttons)
         {
             using (new EditorGUILayout.HorizontalScope())
             {
                 Value(label, value);
-                if (GUILayout.Button(button, EditorStyles.miniButton, GUILayout.ExpandWidth(false)))
-                    pressed();
+                foreach (var (text, pressed) in buttons)
+                    if (GUILayout.Button(text, EditorStyles.miniButton, GUILayout.ExpandWidth(false)))
+                        pressed();
             }
         }
 
@@ -212,6 +225,7 @@ namespace Toaba.Editor
             public readonly GUIStyle Rich = new GUIStyle(EditorStyles.wordWrappedLabel) { richText = true };
             public readonly GUIStyle Lead = new GUIStyle(EditorStyles.wordWrappedLabel) { alignment = TextAnchor.MiddleCenter, fontSize = 13 };
             public readonly GUIStyle Note = new GUIStyle(EditorStyles.wordWrappedLabel) { alignment = TextAnchor.MiddleCenter, normal = { textColor = Grey } };
+            public readonly GUIStyle Notice = new GUIStyle(EditorStyles.helpBox) { fontSize = EditorStyles.label.fontSize, padding = new RectOffset(8, 8, 6, 6) };
             public readonly GUIStyle CodeBox = new GUIStyle(EditorStyles.helpBox) { padding = new RectOffset(8, 8, 6, 6) };
             public readonly GUIStyle Code = new GUIStyle(EditorStyles.boldLabel) { fontSize = 26, alignment = TextAnchor.MiddleCenter };
             public readonly GUIStyle Secondary = new GUIStyle(GUI.skin.button) { fixedHeight = 30, padding = new RectOffset(20, 20, 0, 0) };

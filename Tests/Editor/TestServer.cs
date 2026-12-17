@@ -22,7 +22,8 @@ namespace Toaba.Tests
             /// <summary>The path and query as sent, still percent-encoded.</summary>
             public string Target;
             public Dictionary<string, string> Headers;
-            public string Body;
+            public string Body => Encoding.UTF8.GetString(Bytes);
+            public byte[] Bytes;
         }
 
         public sealed class Response
@@ -37,6 +38,8 @@ namespace Toaba.Tests
             public Task After;
 
             public static Response Drop() => new Response { Dropped = true };
+
+            public static Response NotFound() => Text(404, "{\"error\":\"not_found\"}");
 
             public static Response Text(int status, string body, params (string Name, string Value)[] headers) =>
                 new Response { Status = status, Body = Encoding.UTF8.GetBytes(body), Headers = headers };
@@ -63,6 +66,12 @@ namespace Toaba.Tests
         {
             lock (answers)
                 answers.Enqueue(Response.Text(status, body, headers));
+        }
+
+        public void AnswerNotFound()
+        {
+            lock (answers)
+                answers.Enqueue(Response.NotFound());
         }
 
         public IReadOnlyList<Request> Requests
@@ -98,18 +107,18 @@ namespace Toaba.Tests
                 }
 
                 var request = context.Request;
-                Request received;
-                using (var reader = new StreamReader(request.InputStream, Encoding.UTF8))
-                    received = new Request
-                    {
-                        Method = request.HttpMethod,
-                        Path = request.Url.AbsolutePath,
-                        Query = request.Url.Query,
-                        Target = request.RawUrl,
-                        Headers = request.Headers.AllKeys.ToDictionary(
-                            name => name, name => request.Headers[name], StringComparer.OrdinalIgnoreCase),
-                        Body = reader.ReadToEnd(),
-                    };
+                using var body = new MemoryStream();
+                request.InputStream.CopyTo(body);
+                var received = new Request
+                {
+                    Method = request.HttpMethod,
+                    Path = request.Url.AbsolutePath,
+                    Query = request.Url.Query,
+                    Target = request.RawUrl,
+                    Headers = request.Headers.AllKeys.ToDictionary(
+                        name => name, name => request.Headers[name], StringComparer.OrdinalIgnoreCase),
+                    Bytes = body.ToArray(),
+                };
                 lock (requests)
                     requests.Add(received);
 

@@ -173,9 +173,12 @@ namespace Toaba
         internal const string IdempotencyKeyInUse = "idempotency_key_in_use";
         internal const string FunctionConflict = "function_conflict";
 
-        // Explained by the game data code generator.
+        // Explained by the editor's code generators and functions deploy.
         internal const string Forbidden = "forbidden";
         internal const string NamesClash = "names_clash";
+        internal const string BundleTooLarge = "bundle_too_large";
+        internal const string TooManyUploads = "too_many_uploads";
+        internal const string UploadTimedOut = "upload_timed_out";
 
         // The device login's answers, which the editor acts on.
         internal const string AuthorizationPending = "authorization_pending";

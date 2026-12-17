@@ -104,7 +104,7 @@ namespace Toaba.Tests
 
             Assert.That(error.Message, Is.EqualTo(
                 "Shop.csproj describes its functions in format 2, and this version of the SDK reads format 1. "
-                + "Update the Toaba SDK, then generate again."));
+                + "Update the Toaba SDK to invoke them."));
         }
     }
 }

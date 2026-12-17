@@ -4,7 +4,7 @@ using Toaba.Editor;
 
 namespace Toaba.Tests
 {
-    public class GameDataSectionTests
+    public class WindowGuiTests
     {
         [Test]
         public void A_deploy_time_reads_as_how_long_ago_it_was()
@@ -15,7 +15,7 @@ namespace Toaba.Tests
                 TimeSpan.FromHours(3), TimeSpan.FromHours(30), TimeSpan.FromDays(4),
             };
 
-            Assert.That(Array.ConvertAll(elapsed, GameDataSection.Ago), Is.EqualTo(new[]
+            Assert.That(Array.ConvertAll(elapsed, WindowGui.Ago), Is.EqualTo(new[]
             {
                 "just now", "just now", "5 min ago", "59 min ago", "3 h ago", "1 day ago", "4 days ago",
             }));

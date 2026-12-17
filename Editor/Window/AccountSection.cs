@@ -48,7 +48,7 @@ namespace Toaba.Editor
 
         void DrawSignedOut()
         {
-            WindowGui.Lead("Connect this project to its Toaba app and generate code for its game data.");
+            WindowGui.Lead("Connect this project to its Toaba app, generate code for its game data, and deploy its functions.");
             GUILayout.Space(16);
             WindowGui.Row(() =>
             {
@@ -60,7 +60,7 @@ namespace Toaba.Editor
             if (error != null)
             {
                 GUILayout.Space(10);
-                EditorGUILayout.HelpBox(error, MessageType.Error);
+                WindowGui.Notice(error, MessageType.Error);
             }
         }
 

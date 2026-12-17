@@ -16,6 +16,7 @@ namespace Toaba.Editor
         AccountSection account;
         AppSection app;
         GameDataSection gameData;
+        FunctionsSection functions;
         Vector2 scroll;
 
         [MenuItem("Tools/Toaba/Open Window")]
@@ -28,10 +29,17 @@ namespace Toaba.Editor
             account = new AccountSection(RepaintIfOpen);
             app = new AppSection(RepaintIfOpen);
             gameData = new GameDataSection(RepaintIfOpen);
+            functions = new FunctionsSection(RepaintIfOpen);
             EditorLogin.Current.Changed += RepaintIfOpen;
+            FunctionsWatch.Checked += RepaintIfOpen;
+            FunctionsWatch.Check();
         }
 
-        void OnDisable() => EditorLogin.Current.Changed -= RepaintIfOpen;
+        void OnDisable()
+        {
+            EditorLogin.Current.Changed -= RepaintIfOpen;
+            FunctionsWatch.Checked -= RepaintIfOpen;
+        }
 
         void OnDestroy() => account.Cancel();
 
@@ -56,7 +64,11 @@ namespace Toaba.Editor
                 {
                     WindowGui.Card("App", AppSection.About, () => app.Draw(settings, login));
                     if (app.Read)
-                        WindowGui.Card("Game data", GameDataSection.About, () => gameData.Draw(settings, app.Lists(settings?.AppId)));
+                    {
+                        var listed = app.Lists(settings?.AppId);
+                        WindowGui.Card("Game data", GameDataSection.About, () => gameData.Draw(settings, listed));
+                        WindowGui.Card("Functions", FunctionsSection.About, () => functions.Draw(settings, listed));
+                    }
                 }
             }
             WindowGui.Footer(DrawFooter);
@@ -134,6 +146,36 @@ namespace Toaba.Editor
                 Error = error.Message;
             }
             repaint();
+        }
+    }
+
+    /// <summary>What a card's last action did, kept in the session so it outlasts a domain reload.</summary>
+    internal sealed class ResultLine
+    {
+        readonly string key;
+
+        public ResultLine(string key)
+        {
+            this.key = key;
+            Line = SessionState.GetString(key, "") is { Length: > 0 } line ? line : null;
+            Failed = SessionState.GetBool(key + ".Failed", false);
+        }
+
+        public string Line { get; private set; }
+
+        public bool Failed { get; private set; }
+
+        public void Set(bool failed, string line)
+        {
+            (Failed, Line) = (failed, line);
+            Keep(failed, line);
+        }
+
+        /// <summary>Keeps a line to show after a domain reload, leaving what is shown now.</summary>
+        public void Keep(bool failed, string line)
+        {
+            SessionState.SetString(key, line ?? "");
+            SessionState.SetBool(key + ".Failed", failed);
         }
     }
 

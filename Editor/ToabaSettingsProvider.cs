@@ -16,11 +16,8 @@ namespace Toaba.Editor
         static readonly GUIContent NamespaceLabel = new GUIContent(
             "Namespace", "The C# namespace of the game data code the Toaba window generates. GameDefinitions when empty.");
 
-        static readonly GUIContent FunctionsProjectLabel = new GUIContent(
-            "Functions project",
-            "The .csproj of your functions, or its folder, relative to this Unity project. Tools → Toaba → Generate Functions Code builds it.");
         static readonly GUIContent DotnetLabel = new GUIContent(
-            "dotnet", "The dotnet Tools → Toaba → Generate Functions Code builds the functions with. When empty, the one the .NET SDK installs, or else the one on the PATH.");
+            "dotnet", "The dotnet the editor builds the functions with. When empty, the one the .NET SDK installs, or else the one on the PATH.");
 
         internal const string Page = "Project/Toaba";
 
@@ -31,7 +28,7 @@ namespace Toaba.Editor
             new SettingsProvider(Page, SettingsScope.Project)
             {
                 guiHandler = _ => Draw(),
-                keywords = new[] { "Toaba", "App ID", "Publishable key", "Content", "Addressables", "Game data", "Namespace", "Functions" },
+                keywords = new[] { "Toaba", "App ID", "Publishable key", "Content", "Addressables", "Game data", "Namespace" },
             };
 
         [SettingsProvider]
@@ -40,10 +37,10 @@ namespace Toaba.Editor
             {
                 guiHandler = _ =>
                 {
-                    var set = EditorPrefs.GetString(FunctionsGenerator.DotnetKey, "");
+                    var set = EditorPrefs.GetString(FunctionsProject.DotnetKey, "");
                     var dotnet = EditorGUILayout.DelayedTextField(DotnetLabel, set).Trim();
                     if (dotnet != set)
-                        EditorPrefs.SetString(FunctionsGenerator.DotnetKey, dotnet);
+                        EditorPrefs.SetString(FunctionsProject.DotnetKey, dotnet);
                 },
                 keywords = new[] { "Toaba", "dotnet", "Functions" },
             };
@@ -76,9 +73,6 @@ namespace Toaba.Editor
             EditorGUILayout.HelpBox(
                 "The code is generated from what your game reads, or from a bookmark picked in Tools → Toaba → Open Window.", MessageType.None);
             EditorGUILayout.PropertyField(settings.FindProperty("gameDataNamespace"), NamespaceLabel);
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Functions", EditorStyles.boldLabel);
-            EditorGUILayout.PropertyField(settings.FindProperty("functionsProject"), FunctionsProjectLabel);
             if (settings.ApplyModifiedProperties())
                 AssetDatabase.SaveAssetIfDirty(settings.targetObject);
         }
@@ -90,7 +84,7 @@ namespace Toaba.Editor
             return GUILayout.Button("Set up Toaba", GUILayout.Width(120)) ? CreateAsset() : null;
         }
 
-        static ToabaSettings CreateAsset()
+        internal static ToabaSettings CreateAsset()
         {
             if (!AssetDatabase.IsValidFolder("Assets/Resources"))
                 AssetDatabase.CreateFolder("Assets", "Resources");

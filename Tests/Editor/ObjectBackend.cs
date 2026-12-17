@@ -59,7 +59,7 @@ namespace Toaba.Tests
         protected TestServer.Response Redirect(string sha256) =>
             TestServer.Response.Text(302, "Moved", ("Location", $"{Server.Url}/objects/{sha256}"));
 
-        protected static TestServer.Response NotFound() => TestServer.Response.Text(404, "{\"error\":\"not_found\"}");
+        protected static TestServer.Response NotFound() => TestServer.Response.NotFound();
 
         /// <summary>Answers a request for anything but a stored object.</summary>
         protected abstract TestServer.Response Respond(TestServer.Request request, string path);

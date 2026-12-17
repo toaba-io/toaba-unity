@@ -104,11 +104,11 @@ namespace Toaba.Tests
         [Test]
         public async Task A_game_that_reads_nothing_yet_or_a_bookmark_without_a_deploy_is_explained()
         {
-            server.Answer(404, "{\"error\":\"not_found\"}");
+            server.AnswerNotFound();
             AnswerChannel("main", null);
             AnswerChannel("main", "live");
-            server.Answer(404, "{\"error\":\"not_found\"}");
-            server.Answer(404, "{\"error\":\"not_found\"}");
+            server.AnswerNotFound();
+            server.AnswerNotFound();
             var main = Generator(null);
             var staging = Generator("staging");
 
@@ -140,6 +140,24 @@ namespace Toaba.Tests
             }));
             Assert.That((code.Bookmark, code.Files.Count, changed), Is.EqualTo(("production", 2, true)));
             Assert.That((await Generator().GenerateAsync(folder)).Changed, Is.False);
+        }
+
+        [Test]
+        public async Task The_code_is_also_written_into_the_functions_project_with_one_request()
+        {
+            var functions = Path.Combine(Path.GetDirectoryName(folder), "Functions", "GameData");
+            Directory.CreateDirectory(functions);
+            File.WriteAllText(Path.Combine(functions, "Old.g.cs"), "// old");
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(functions), "Greetings.cs"), "// mine");
+            AnswerFiles(("GameData.g.cs", "// code\n"), ("Values/Hero.g.cs", "// hero\n"));
+
+            var (_, changed) = await new GameDataGenerator(login, "app_1", "production", null, functions).GenerateAsync(folder);
+
+            var written = Directory.GetFiles(functions, "*", SearchOption.AllDirectories)
+                .ToDictionary(file => file.Substring(functions.Length + 1).Replace('\\', '/'), File.ReadAllText);
+            Assert.That(written, Is.EqualTo(Contents()));
+            Assert.That(File.ReadAllText(Path.Combine(Path.GetDirectoryName(functions), "Greetings.cs")), Is.EqualTo("// mine"));
+            Assert.That((changed, server.Requests.Count), Is.EqualTo((true, 1)));
         }
 
         [Test]

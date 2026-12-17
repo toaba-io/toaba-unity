@@ -96,6 +96,7 @@ namespace Toaba.Editor
             var (failed, line) = await EditorJob.RunAsync(GameDataGenerator.Title, generator.Source, generator.GenerateIntoProjectAsync, generator.Explain);
             result.Set(failed, line);
             repaint();
+            FunctionsWatch.Check();
         }
 
         sealed class Sources

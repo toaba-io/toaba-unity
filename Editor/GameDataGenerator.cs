@@ -19,11 +19,12 @@ namespace Toaba.Editor
         internal const string Title = "Generate Game Data Code";
         internal const string NothingServed = "Your game reads nothing yet. Deploy game data in the dashboard.";
         const string Target = "csharp";
-        const string Settings = GeneratorMenu.Settings;
+        const string Settings = "Project Settings → Toaba";
         static readonly char[] UnsafeCharacters = { '\\', ':' };
 
         readonly EditorLogin login;
         readonly string appId;
+        readonly string functionsFolder;
 
         /// <summary>The bookmark set, or null for the one main serves, which the game reads.</summary>
         public string Bookmark { get; }
@@ -32,16 +33,19 @@ namespace Toaba.Editor
 
         /// <param name="bookmark">The one main serves when empty.</param>
         /// <param name="gameNamespace">GameDefinitions when empty.</param>
-        public GameDataGenerator(EditorLogin login, string appId, string bookmark, string gameNamespace)
+        /// <param name="functionsFolder">The functions project's folder for the code, or null.</param>
+        public GameDataGenerator(EditorLogin login, string appId, string bookmark, string gameNamespace, string functionsFolder = null)
         {
             this.login = login;
             this.appId = appId?.Trim();
             Bookmark = string.IsNullOrWhiteSpace(bookmark) ? null : bookmark.Trim();
             Namespace = string.IsNullOrWhiteSpace(gameNamespace) ? DefaultNamespace : gameNamespace.Trim();
+            this.functionsFolder = functionsFolder;
         }
 
         public static GameDataGenerator FromSettings(EditorLogin login, ToabaSettings settings) =>
-            new GameDataGenerator(login, settings.AppId, settings.GameDataBookmark, settings.GameDataNamespace);
+            new GameDataGenerator(
+                login, settings.AppId, settings.GameDataBookmark, settings.GameDataNamespace, FunctionsProject.TypesFolder(settings.FunctionsProject));
 
         public string Source => Bookmark == null ? "What your game reads" : $"Bookmark {Bookmark}";
 
@@ -51,10 +55,11 @@ namespace Toaba.Editor
             var (code, changed) = await GenerateAsync(Folder, cancellation);
             if (changed)
                 AssetDatabase.Refresh();
-            return $"Toaba generated the game data code of bookmark {code.Bookmark}: {code.Files.Count} files in {Folder}.";
+            return $"Toaba generated the game data code of bookmark {code.Bookmark} in {Folder}"
+                   + (functionsFolder == null ? "." : $" and in {functionsFolder}.");
         }
 
-        /// <summary>Returns the code and whether any file changed.</summary>
+        /// <summary>Writes into <paramref name="folder"/> and the functions project's folder. Returns the code and whether any file in the folder changed.</summary>
         public async Awaitable<(GameDataCode Code, bool Changed)> GenerateAsync(string folder, CancellationToken cancellation = default)
         {
             var bookmark = Bookmark
@@ -70,7 +75,10 @@ namespace Toaba.Editor
             try
             {
                 var code = await login.GetAsync<GameDataCode>(path, cancellation);
-                return (code, Write(folder, code?.Files));
+                var changed = Write(folder, code?.Files);
+                if (functionsFolder != null)
+                    Write(functionsFolder, code.Files);
+                return (code, changed);
             }
             catch (ToabaException error) when (error.Code == ErrorCodes.NotFound)
             {
@@ -128,15 +136,12 @@ namespace Toaba.Editor
             var toaba = error as ToabaException;
             return toaba?.Code switch
             {
-                ErrorCodes.Unauthenticated or ErrorCodes.NotFound => toaba.Message,
-                ErrorCodes.Forbidden =>
-                    "Your login needs permission to read the app's game data. Signing in again picks up permissions granted since you signed in.",
                 ErrorCodes.NamesClash =>
                     "Some names in the game data become the same name in C#. Rename one of each, deploy, and generate again:\n"
                     + string.Join("\n", (toaba.Body?["clashes"] as JArray)?.Select(clash => "- " + clash) ?? Enumerable.Empty<string>()),
                 ErrorCodes.ValidationFailed when toaba.FieldErrors.TryGetValue("namespace", out var messages) =>
                     $"The namespace {Namespace} was refused: {string.Join(", ", messages)}. Change it under Game data in {Settings}.",
-                _ => $"Couldn't generate the game data code ({toaba?.Code ?? error.GetType().Name}). Try again.\n\n{error.Message}",
+                _ => EditorJob.Explain(error, "read the app's game data", "generate the game data code"),
             };
         }
     }

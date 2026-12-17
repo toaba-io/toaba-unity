@@ -28,13 +28,7 @@ namespace Toaba.Editor
         public void Draw(ToabaSettings settings, Login login)
         {
             apps.For(login.Org.Id);
-            if (settings == null)
-            {
-                ToabaSettingsProvider.DrawSetUp();
-                return;
-            }
-
-            var appId = settings.AppId?.Trim() ?? "";
+            var appId = settings?.AppId?.Trim() ?? "";
             var index = apps.Value?.Items.FindIndex(app => app.Id == appId) ?? -1;
             WindowGui.Dropdown("App", apps.Value, index, Placeholder(), app => Pick(settings, app), apps.Reload);
             if (index >= 0)
@@ -44,13 +38,13 @@ namespace Toaba.Editor
             }
 
             if (apps.Error != null)
-                EditorGUILayout.HelpBox($"Couldn't read the apps of {login.Org.Name}. {apps.Error}", MessageType.Error);
+                WindowGui.Notice($"Couldn't read the apps of {login.Org.Name}. {apps.Error}", MessageType.Error);
             if (keyNote != null)
-                EditorGUILayout.HelpBox(keyNote, MessageType.Warning);
+                WindowGui.Notice(keyNote, MessageType.Warning);
             if (apps.Value?.Items.Count == 0)
-                EditorGUILayout.HelpBox($"{login.Org.Name} has no apps yet. Create one in the dashboard.", MessageType.Info);
+                WindowGui.Notice($"{login.Org.Name} has no apps yet. Create one in the dashboard.", MessageType.Info);
             else if (apps.Value != null && index < 0 && appId.Length > 0)
-                EditorGUILayout.HelpBox(
+                WindowGui.Notice(
                     $"This project's app ID, {appId}, isn't one of the apps of {login.Org.Name}. Pick one of them, or sign out and sign in to the org that has it.",
                     MessageType.Warning);
         }
@@ -59,6 +53,7 @@ namespace Toaba.Editor
 
         async void Pick(ToabaSettings settings, Listed app)
         {
+            settings ??= ToabaSettingsProvider.CreateAsset();
             keyNote = null;
             ToabaWindow.SetSetting(settings, "appId", app.Id);
             repaint();

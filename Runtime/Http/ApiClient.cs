@@ -91,7 +91,7 @@ namespace Toaba.Http
             string accessToken = null,
             CancellationToken cancellation = default,
             RequestOptions extra = null) =>
-            SendContentAsync(
+            SendBytesAsync(
                 method,
                 path,
                 body == null ? null : Encoding.UTF8.GetBytes(Json.Serialize(body)),
@@ -103,7 +103,7 @@ namespace Toaba.Http
         /// <summary>Posts <paramref name="form"/> as application/x-www-form-urlencoded, as OAuth asks.</summary>
         public Awaitable<ApiResponse> PostFormAsync(
             string path, IEnumerable<(string Name, string Value)> form, CancellationToken cancellation = default) =>
-            SendContentAsync(
+            SendBytesAsync(
                 "POST",
                 path,
                 Encoding.UTF8.GetBytes(QueryString(form)),
@@ -112,7 +112,8 @@ namespace Toaba.Http
                 cancellation,
                 null);
 
-        async Awaitable<ApiResponse> SendContentAsync(
+        /// <summary>Sends <paramref name="content"/> as it is, such as a zip, or nothing when it is null.</summary>
+        public async Awaitable<ApiResponse> SendBytesAsync(
             string method,
             string path,
             byte[] content,
@@ -125,6 +126,8 @@ namespace Toaba.Http
             {
                 cancellation.ThrowIfCancellationRequested();
                 using var web = Request(method, path, content, contentType, accessToken);
+                if (extra?.TimeoutSeconds is { } timeout)
+                    web.timeout = timeout;
                 if (extra?.IfNoneMatch != null)
                     web.SetRequestHeader("If-None-Match", extra.IfNoneMatch);
                 if (extra?.Headers != null)
@@ -346,6 +349,9 @@ namespace Toaba.Http
         public string IfNoneMatch;
 
         public Action<Func<string, string>> Answered;
+
+        /// <summary>For the whole request, in place of the usual 30 seconds.</summary>
+        public int? TimeoutSeconds;
     }
 
     internal sealed class ApiResponse

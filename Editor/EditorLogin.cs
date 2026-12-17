@@ -18,6 +18,7 @@ namespace Toaba.Editor
     {
         internal const string Ended = "Your Toaba login has ended. Sign in again in " + ToabaWindow.Name + ".";
         static readonly TimeSpan Grace = TimeSpan.FromMinutes(5);
+        static readonly RequestOptions Upload = new RequestOptions { TimeoutSeconds = 5 * 60 };
         static EditorLogin current;
 
         readonly ApiClient api;
@@ -56,7 +57,7 @@ namespace Toaba.Editor
         public async Task WaitForSignInAsync(DeviceAuthorization device, CancellationToken cancellation)
         {
             var tokens = await DeviceLogin.WaitForApprovalAsync(api, device, cancellation);
-            var who = (await RequestAsync("/v1/iam/access_tokens/current", tokens.AccessToken, cancellation)).Data<CurrentToken>();
+            var who = (await RequestAsync("GET", "/v1/iam/access_tokens/current", null, null, tokens.AccessToken, cancellation)).Data<CurrentToken>();
             if (who?.Org?.Id == null)
                 throw new ToabaException(ErrorCodes.UnexpectedResponse, "Couldn't read who signed in from Toaba's answer.");
             Keep(Login.From(tokens, now(), who.Org, who.Owner?.Email ?? who.Owner?.Name));
@@ -71,17 +72,23 @@ namespace Toaba.Editor
                 await DeviceLogin.RevokeAsync(api, ending.RefreshToken, CancellationToken.None);
         }
 
+        public DateTimeOffset Now => now();
+
         public async Task<T> GetAsync<T>(string path, CancellationToken cancellation = default) =>
-            (await SendAsync(path, cancellation)).Data<T>();
+            (await SendAsync("GET", path, null, null, cancellation)).Data<T>();
+
+        /// <summary>Puts <paramref name="content"/>, such as a zip, taking up to five minutes.</summary>
+        public async Task<T> PutAsync<T>(string path, byte[] content, string contentType, CancellationToken cancellation = default) =>
+            (await SendAsync("PUT", path, content, contentType, cancellation, Upload)).Data<T>();
+
+        public async Task WaitAsync(TimeSpan duration, CancellationToken cancellation) => await api.WaitAsync(duration, cancellation);
 
         public async Task<IReadOnlyList<T>> ListAsync<T>(string path, CancellationToken cancellation = default)
         {
             async Task<IEnumerable<T>> From(string pageToken)
             {
-                var page = (await SendAsync(
-                        pageToken == null ? path : path + "?" + ApiClient.QueryString(new[] { ("page_token", pageToken) }),
-                        cancellation))
-                    .Body<Page<T>>();
+                var url = pageToken == null ? path : path + "?" + ApiClient.QueryString(new[] { ("page_token", pageToken) });
+                var page = (await SendAsync("GET", url, null, null, cancellation)).Body<Page<T>>();
                 return string.IsNullOrEmpty(page.NextPageToken) ? page.Data : page.Data.Concat(await From(page.NextPageToken));
             }
 
@@ -89,13 +96,14 @@ namespace Toaba.Editor
         }
 
         // A refused token is tried again once when another editor has replaced the login meanwhile.
-        async Task<ApiResponse> SendAsync(string path, CancellationToken cancellation)
+        async Task<ApiResponse> SendAsync(
+            string method, string path, byte[] content, string contentType, CancellationToken cancellation, RequestOptions extra = null)
         {
             async Task<ApiResponse> Send(Login login, bool retry)
             {
                 try
                 {
-                    return await RequestAsync(path, login.AccessToken, cancellation);
+                    return await RequestAsync(method, path, content, contentType, login.AccessToken, cancellation, extra);
                 }
                 catch (ToabaException error) when (error.Status == 401)
                 {
@@ -106,8 +114,10 @@ namespace Toaba.Editor
             return await Send(await FreshAsync(), true);
         }
 
-        Task<ApiResponse> RequestAsync(string path, string accessToken, CancellationToken cancellation) =>
-            EditorLoop.RunAsync(async () => await api.SendAsync("GET", path, accessToken: accessToken, cancellation: cancellation));
+        Task<ApiResponse> RequestAsync(
+            string method, string path, byte[] content, string contentType, string accessToken, CancellationToken cancellation,
+            RequestOptions extra = null) =>
+            EditorLoop.RunAsync(async () => await api.SendBytesAsync(method, path, content, contentType, accessToken, cancellation, extra));
 
         // The stored login, renewed first when it expires within a few minutes, one renewal at a time.
         async Task<Login> FreshAsync()
