@@ -9,10 +9,6 @@ namespace Toaba.Editor
         static readonly GUIContent AppIdLabel = new GUIContent("App ID", PickApp);
         static readonly GUIContent KeyLabel = new GUIContent("Publishable key", PickApp);
 
-        static readonly GUIContent EnvironmentLabel = new GUIContent("Environment", "Such as production.");
-        static readonly GUIContent BucketLabel = new GUIContent("Bucket", "The bucket the Addressables build is uploaded to.");
-        static readonly GUIContent TagLabel = new GUIContent("Tag", "Such as live-1.4, one for each client version. The latest tag moves with every release.");
-
         static readonly GUIContent NamespaceLabel = new GUIContent(
             "Namespace", "The C# namespace of the game data code the Toaba window generates. GameDefinitions when empty.");
 
@@ -28,7 +24,7 @@ namespace Toaba.Editor
             new SettingsProvider(Page, SettingsScope.Project)
             {
                 guiHandler = _ => Draw(),
-                keywords = new[] { "Toaba", "App ID", "Publishable key", "Content", "Addressables", "Game data", "Namespace" },
+                keywords = new[] { "Toaba", "App ID", "Publishable key", "Game data", "Namespace" },
             };
 
         [SettingsProvider]
@@ -61,13 +57,6 @@ namespace Toaba.Editor
             settings.Update();
             EditorGUILayout.PropertyField(settings.FindProperty("appId"), AppIdLabel);
             EditorGUILayout.PropertyField(settings.FindProperty("publishableKey"), KeyLabel);
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Content for Addressables", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox(
-                "Where Addressables loads from, unless the game sets Toaba.ContentPath.", MessageType.None);
-            EditorGUILayout.PropertyField(settings.FindProperty("contentEnvironment"), EnvironmentLabel);
-            EditorGUILayout.PropertyField(settings.FindProperty("contentBucket"), BucketLabel);
-            EditorGUILayout.PropertyField(settings.FindProperty("contentTag"), TagLabel);
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Game data", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(

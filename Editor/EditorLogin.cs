@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Toaba.Http;
@@ -81,13 +82,17 @@ namespace Toaba.Editor
         public async Task<T> PutAsync<T>(string path, byte[] content, string contentType, CancellationToken cancellation = default) =>
             (await SendAsync("PUT", path, content, contentType, cancellation, Upload)).Data<T>();
 
+        /// <summary>Sends <paramref name="body"/> as JSON, or nothing when it is null, and answers the response to read.</summary>
+        public Task<ApiResponse> JsonAsync(string method, string path, object body, CancellationToken cancellation = default) =>
+            SendAsync(method, path, body == null ? null : Encoding.UTF8.GetBytes(Json.Serialize(body)), "application/json", cancellation);
+
         public async Task WaitAsync(TimeSpan duration, CancellationToken cancellation) => await api.WaitAsync(duration, cancellation);
 
         public async Task<IReadOnlyList<T>> ListAsync<T>(string path, CancellationToken cancellation = default)
         {
             async Task<IEnumerable<T>> From(string pageToken)
             {
-                var url = pageToken == null ? path : path + "?" + ApiClient.QueryString(new[] { ("page_token", pageToken) });
+                var url = pageToken == null ? path : path + (path.Contains('?') ? "&" : "?") + ApiClient.QueryString(new[] { ("page_token", pageToken) });
                 var page = (await SendAsync("GET", url, null, null, cancellation)).Body<Page<T>>();
                 return string.IsNullOrEmpty(page.NextPageToken) ? page.Data : page.Data.Concat(await From(page.NextPageToken));
             }

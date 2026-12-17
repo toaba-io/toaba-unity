@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.Networking;
@@ -11,8 +12,9 @@ using UnityEngine.Scripting;
 namespace Toaba
 {
     /// <summary>
-    /// The content set Addressables loads from. It starts as the one in Project Settings → Toaba;
-    /// to load from another, set it before the first Addressables call.
+    /// Where Addressables loads Toaba's content from. The Addressables profile builds the environment,
+    /// bucket and tag into the content's URLs; a game that sets them here, before the first
+    /// Addressables call, loads from those instead.
     /// </summary>
     [Preserve]
     public static class ContentPath
@@ -20,52 +22,47 @@ namespace Toaba
         static string environment;
         static string bucket;
         static string tag;
-        static ContentSet set;
-        static string bundlePrefix;
         static readonly Dictionary<string, string> answers = new Dictionary<string, string>();
 
-        /// <summary>The set's environment; the one in Project Settings → Toaba until set.</summary>
+        /// <summary>The environment to load from in place of the profile's; null keeps the profile's.</summary>
         public static string Environment
         {
-            get => environment ?? ToabaSettings.Load()?.ContentEnvironment;
+            get => environment;
             set
             {
                 environment = value;
-                Invalidate();
+                answers.Clear();
             }
         }
 
-        /// <summary>The set's bucket; the one in Project Settings → Toaba until set.</summary>
+        /// <summary>The bucket to load from in place of the profile's; null keeps the profile's.</summary>
         public static string Bucket
         {
-            get => bucket ?? ToabaSettings.Load()?.ContentBucket;
+            get => bucket;
             set
             {
                 bucket = value;
-                Invalidate();
+                answers.Clear();
             }
         }
 
-        /// <summary>The set's tag; the one in Project Settings → Toaba until set.</summary>
+        /// <summary>The tag to load from in place of the profile's; null keeps the profile's.</summary>
         public static string Tag
         {
-            get => tag ?? ToabaSettings.Load()?.ContentTag;
+            get => tag;
             set
             {
                 tag = value;
-                Invalidate();
+                answers.Clear();
             }
         }
 
-        /// <summary>The set of <see cref="Environment"/>, <see cref="Bucket"/> and <see cref="Tag"/>.</summary>
-        public static ContentSet Set => set ??= Content.Set(Environment, Bucket, Tag);
-
         /// <summary>
-        /// The URL the set's files are under, for an Addressables profile:
-        /// <c>{Toaba.ContentPath.LoadPath}/[BuildTarget]</c>.
+        /// The URL of the app's content, for an Addressables profile: Remote.LoadPath is
+        /// <c>{Toaba.ContentPath.Url}/environments/[Toaba.Environment]/buckets/[Toaba.Bucket]/tags/[Toaba.Tag]/files/[BuildTarget]</c>.
         /// </summary>
         [Preserve]
-        public static string LoadPath => Set.FilesUrl;
+        public static string Url => ToabaClient.IsSetUp ? ToabaClient.Shared.Content.Url : "";
 
         /// <summary>
         /// What the profile's <c>[BuildTarget]</c> is on this platform, such as StandaloneWindows64:
@@ -91,31 +88,23 @@ namespace Toaba
             };
 #endif
 
-        // What a bundle's URL starts with, or "" when no set is chosen: Addressables is then used
-        // without Toaba's content.
-        static string BundlePrefix => bundlePrefix ??=
-            ToabaClient.IsSetUp && !string.IsNullOrWhiteSpace(Environment) && !string.IsNullOrWhiteSpace(Bucket)
-            && !string.IsNullOrWhiteSpace(Tag)
-                ? LoadPath + "/"
-                : "";
-
         /// <summary>
-        /// For <see cref="Addressables.InternalIdTransformFunc"/>: the file on the device for a bundle
-        /// that's downloaded, so Addressables counts nothing to download for it, and the location's
-        /// own ID for everything else. Chained at startup; a game that assigns the function after
-        /// that calls this from its own.
+        /// For <see cref="Addressables.InternalIdTransformFunc"/>: a Toaba URL with the environment,
+        /// bucket and tag set here, and the file on the device for a bundle that's downloaded, so
+        /// Addressables counts nothing to download for it. Chained at startup; a game that assigns
+        /// the function after that calls this from its own.
         /// </summary>
         public static string TransformInternalId(IResourceLocation location)
         {
+            var id = Chosen(location.InternalId);
             if (location.ResourceType != typeof(IAssetBundleResource))
-                return location.InternalId;
+                return id;
             // Addressables keeps a loaded bundle under the ID it had, so an answer isn't changed.
             if (answers.TryGetValue(location.InternalId, out var answer))
                 return answer;
-            var path = BundlePath(location, location.InternalId);
-            if (path == null || !Set.TryHoldLocalPath(path, out var file))
-                return location.InternalId;
-            return answers[location.InternalId] = file;
+            return Bundle(location, id) is { } found && found.Set.TryHoldLocalPath(found.Path, out var file)
+                ? answers[location.InternalId] = file
+                : id;
         }
 
         /// <summary>
@@ -133,24 +122,41 @@ namespace Toaba
         /// Keeps a bundle on its URL while the provider has it loaded from there. Until it's
         /// released, Addressables counts its whole size as still to download.
         /// </summary>
-        internal static void Pin(string id) => answers[id] = id;
+        internal static void Pin(string id) => answers[id] = Chosen(id);
 
         internal static void Unpin(string id) => answers.Remove(id);
 
-        /// <summary>The path in the set of a bundle Addressables loads from <paramref name="id"/>, or null when it isn't one.</summary>
-        internal static string BundlePath(IResourceLocation location, string id)
+        /// <summary>The set and path of a bundle Addressables loads from <paramref name="id"/>, or null when it isn't one of Toaba's.</summary>
+        internal static (ContentSet Set, string Path)? Bundle(IResourceLocation location, string id)
         {
 #if !UNITY_EDITOR && UNITY_WEBGL
             // The browser can't load a bundle from a file. It downloads and caches the bundle itself.
             return null;
 #else
-            var prefix = location.ResourceType == typeof(IAssetBundleResource) ? BundlePrefix : "";
-            if (prefix.Length == 0 || !id.StartsWith(prefix, StringComparison.Ordinal))
-                return null;
-            var query = id.IndexOf('?');
-            return query < 0 ? id.Substring(prefix.Length) : id.Substring(prefix.Length, query - prefix.Length);
+            var match = location.ResourceType == typeof(IAssetBundleResource) ? Parse(id) : Match.Empty;
+            return match.Success
+                ? (Content.Set(Value(match, 1), Value(match, 2), Value(match, 3)), match.Groups[4].Value)
+                : ((ContentSet, string)?)null;
 #endif
         }
+
+        // A Toaba URL, with the set set here in place of the one it has.
+        static string Chosen(string id)
+        {
+            var match = environment == null && bucket == null && tag == null ? Match.Empty : Parse(id);
+            return match.Success
+                ? $"{Url}/environments/{Uri.EscapeDataString(environment ?? Value(match, 1))}"
+                  + $"/buckets/{Uri.EscapeDataString(bucket ?? Value(match, 2))}"
+                  + $"/tags/{Uri.EscapeDataString(tag ?? Value(match, 3))}/files/{match.Groups[4].Value}{match.Groups[5].Value}"
+                : id;
+        }
+
+        static Match Parse(string id) =>
+            ToabaClient.IsSetUp
+                ? Regex.Match(id, "^" + Regex.Escape(Url) + "/environments/([^/?]+)/buckets/([^/?]+)/tags/([^/?]+)/files/([^?]*)(.*)$")
+                : Match.Empty;
+
+        static string Value(Match match, int group) => Uri.UnescapeDataString(match.Groups[group].Value);
 
         internal static void Install(ResourceManager manager)
         {
@@ -176,13 +182,6 @@ namespace Toaba
         internal static void Reset()
         {
             environment = bucket = tag = null;
-            Invalidate();
-        }
-
-        static void Invalidate()
-        {
-            set = null;
-            bundlePrefix = null;
             answers.Clear();
         }
     }

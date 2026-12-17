@@ -27,7 +27,11 @@ namespace Toaba.Editor
             channels = new Remote<Choices<string>>(
                 async appId => new Choices<string>(await FunctionsDeploy.ChannelsAsync(EditorLogin.Current, appId), channel => channel), repaint);
             served = new Remote<ChannelFunctions>(
-                key => FunctionsDeploy.ReadAsync(EditorLogin.Current, key.Substring(0, key.IndexOf('/')), key.Substring(key.IndexOf('/') + 1)),
+                key =>
+                {
+                    var (appId, channel) = ToabaWindow.Split(key);
+                    return FunctionsDeploy.ReadAsync(EditorLogin.Current, appId, channel);
+                },
                 repaint);
         }
 

@@ -60,9 +60,6 @@ namespace Toaba.Tests
                 Content = new ContentService("app_1", api, backend.Folder, _ => null),
             };
             ContentPath.Reset();
-            ContentPath.Environment = "production";
-            ContentPath.Bucket = "main";
-            ContentPath.Tag = "latest";
             manager = new ResourceManager();
             manager.ResourceProviders.Add(new ToabaBundleProvider());
         }
@@ -77,7 +74,9 @@ namespace Toaba.Tests
             backend.Dispose();
         }
 
-        string Url => $"{ContentPath.LoadPath}/{BundlePath}";
+        string Url => $"{ContentPath.Url}/environments/production/buckets/main/tags/latest/files/{BundlePath}";
+
+        static ContentSet Set => Content.Set("production", "main", "latest");
 
         IResourceLocation Bundle(string url) =>
             new ResourceLocationBase("hello", url, typeof(ToabaBundleProvider).FullName, typeof(IAssetBundleResource))
@@ -109,13 +108,18 @@ namespace Toaba.Tests
         }
 
         [Test]
-        public void The_load_path_is_the_url_of_the_tags_files()
+        public void The_games_environment_bucket_and_tag_replace_the_ones_built_in()
         {
-            Assert.That(ContentPath.LoadPath, Is.EqualTo($"{backend.Server.Url}{ContentBackend.Tags}latest/files"));
+            Assert.That(Url, Is.EqualTo($"{backend.Server.Url}{ContentBackend.Tags}latest/files/{BundlePath}"));
+            Assert.That(ContentPath.TransformInternalId(Bundle(Url)), Is.EqualTo(Url));
 
             ContentPath.Tag = "beta";
+            ContentPath.Environment = "staging";
 
-            Assert.That(ContentPath.LoadPath, Is.EqualTo($"{backend.Server.Url}{ContentBackend.Tags}beta/files"));
+            Assert.That(ContentPath.TransformInternalId(Bundle(Url + "?v=1")),
+                Is.EqualTo($"{backend.Server.Url}/v1/content/apps/app_1/environments/staging/buckets/main/tags/beta/files/{BundlePath}?v=1"));
+            var elsewhere = $"{backend.Server.Url}/elsewhere/hello.bundle";
+            Assert.That(ContentPath.TransformInternalId(Bundle(elsewhere)), Is.EqualTo(elsewhere));
         }
 
         [Test]
@@ -181,10 +185,10 @@ namespace Toaba.Tests
             var location = Bundle(Url);
 
             var before = (manager.TransformInternalId(location), DownloadSize(location));
-            await ContentPath.Set.DownloadAsync();
+            await Set.DownloadAsync();
 
             Assert.That(before, Is.EqualTo((Url + "?game=1", (long)bundle.Length)));
-            Assert.That(ContentPath.Set.TryGetLocalPath(BundlePath, out var file), Is.True);
+            Assert.That(Set.TryGetLocalPath(BundlePath, out var file), Is.True);
             Assert.That(manager.TransformInternalId(location), Is.EqualTo(file));
             Assert.That(DownloadSize(location), Is.EqualTo(0));
         }
@@ -219,7 +223,7 @@ namespace Toaba.Tests
             missing.WaitForCompletion();
             var error = missing.OperationException;
             missing.Release();
-            await ContentPath.Set.DownloadAsync();
+            await Set.DownloadAsync();
 
             var downloaded = manager.ProvideResource<IAssetBundleResource>(Bundle(Url));
             downloaded.WaitForCompletion();

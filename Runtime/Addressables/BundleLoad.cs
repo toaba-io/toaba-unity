@@ -6,10 +6,11 @@ using UnityEngine.ResourceManagement.ResourceProviders;
 
 namespace Toaba
 {
-    // One bundle of the content set: found on the device or downloaded to it, then loaded from its file.
+    // One bundle of a content set: found on the device or downloaded to it, then loaded from its file.
     internal sealed class BundleLoad : IAssetBundleResource, IProgress<ContentProgress>
     {
         readonly ProvideHandle handle;
+        readonly ContentSet set;
         readonly string path;
         readonly AssetBundleUnloadOperation unloading;
         readonly bool downloadOnly;
@@ -18,9 +19,10 @@ namespace Toaba
         ContentProgress progress;
         bool done;
 
-        public BundleLoad(ProvideHandle handle, string path, AssetBundleUnloadOperation unloading)
+        public BundleLoad(ProvideHandle handle, ContentSet set, string path, AssetBundleUnloadOperation unloading)
         {
             this.handle = handle;
+            this.set = set;
             this.path = path;
             this.unloading = unloading;
             // Addressables.DownloadDependenciesAsync wraps the location in this internal type.
@@ -49,8 +51,8 @@ namespace Toaba
                     await unloading;
                 if (done)
                     return;
-                if (!ContentPath.Set.TryHoldLocalPath(path, out var file))
-                    file = await ContentPath.Set.GetLocalPathAsync(path, this);
+                if (!set.TryHoldLocalPath(path, out var file))
+                    file = await set.GetLocalPathAsync(path, this);
                 if (done)
                     return;
                 Load(file);
@@ -80,7 +82,7 @@ namespace Toaba
                 if (!done && loading == null)
                 {
                     unloading?.WaitForCompletion();
-                    if (!ContentPath.Set.TryHoldLocalPath(path, out var file))
+                    if (!set.TryHoldLocalPath(path, out var file))
                         throw new InvalidOperationException(
                             $"{path} isn't on the device, and a load that waits for completion can't download it. "
                             + "Download it first, or load without WaitForCompletion.");

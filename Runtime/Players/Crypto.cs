@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -21,6 +22,12 @@ namespace Toaba
         {
             using var sha256 = SHA256.Create();
             return sha256.ComputeHash(bytes);
+        }
+
+        public static byte[] Sha256(Stream stream)
+        {
+            using var sha256 = SHA256.Create();
+            return sha256.ComputeHash(stream);
         }
 
         public static string Hex(byte[] bytes) => BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();

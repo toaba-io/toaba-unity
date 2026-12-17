@@ -9,9 +9,6 @@ namespace Toaba
 
         [SerializeField] string appId;
         [SerializeField] string publishableKey;
-        [SerializeField] string contentEnvironment;
-        [SerializeField] string contentBucket;
-        [SerializeField] string contentTag;
         [SerializeField] string gameDataBookmark;
         [SerializeField] string gameDataNamespace;
         [SerializeField] string functionsProject;
@@ -19,12 +16,6 @@ namespace Toaba
 
         public string AppId => appId;
         public string PublishableKey => publishableKey;
-
-        /// <summary>The content set Addressables loads from, unless the game sets another.</summary>
-        public string ContentEnvironment => contentEnvironment;
-
-        public string ContentBucket => contentBucket;
-        public string ContentTag => contentTag;
 
         /// <summary>The bookmark the game data code is generated from; the one main serves, which the game reads, when empty.</summary>
         public string GameDataBookmark => gameDataBookmark;

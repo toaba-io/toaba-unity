@@ -303,7 +303,8 @@ public static class Greetings
         {
             Zip = zip;
             Functions = functions;
-            Sha256 = Crypto.Hex(Crypto.Sha256(File.ReadAllBytes(zip)));
+            using var stream = File.OpenRead(zip);
+            Sha256 = Crypto.Hex(Crypto.Sha256(stream));
         }
 
         /// <summary>Zips the folder <c>dotnet publish</c> wrote into <paramref name="zip"/>. The same files make the same zip, so a build already serving is found.</summary>

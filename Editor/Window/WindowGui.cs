@@ -109,6 +109,10 @@ namespace Toaba.Editor
                 _ => null,
             };
 
+        /// <summary>An item of a checklist, marked done or missing.</summary>
+        public static void Check(bool done, string text) =>
+            GUILayout.Label(new GUIContent(text, EditorGUIUtility.IconContent(done ? "TestPassed" : "console.warnicon.sml").image), Style.Rich);
+
         /// <summary>A line that may hold &lt;b&gt;, with a button that reads what it says again.</summary>
         public static void Line(string text, Action refresh)
         {

@@ -17,6 +17,7 @@ namespace Toaba.Editor
         AppSection app;
         GameDataSection gameData;
         FunctionsSection functions;
+        ContentSection content;
         Vector2 scroll;
 
         [MenuItem("Tools/Toaba/Open Window")]
@@ -30,8 +31,10 @@ namespace Toaba.Editor
             app = new AppSection(RepaintIfOpen);
             gameData = new GameDataSection(RepaintIfOpen);
             functions = new FunctionsSection(RepaintIfOpen);
+            content = new ContentSection(RepaintIfOpen);
             EditorLogin.Current.Changed += RepaintIfOpen;
             FunctionsWatch.Checked += RepaintIfOpen;
+            ContentSection.Released += content.Reload;
             FunctionsWatch.Check();
         }
 
@@ -39,6 +42,7 @@ namespace Toaba.Editor
         {
             EditorLogin.Current.Changed -= RepaintIfOpen;
             FunctionsWatch.Checked -= RepaintIfOpen;
+            ContentSection.Released -= content.Reload;
         }
 
         void OnDestroy() => account.Cancel();
@@ -68,6 +72,7 @@ namespace Toaba.Editor
                         var listed = app.Lists(settings?.AppId);
                         WindowGui.Card("Game data", GameDataSection.About, () => gameData.Draw(settings, listed));
                         WindowGui.Card("Functions", FunctionsSection.About, () => functions.Draw(settings, listed));
+                        WindowGui.Card("Content", ContentSection.About, () => content.Draw(settings, listed));
                     }
                 }
             }
@@ -86,6 +91,13 @@ namespace Toaba.Editor
             GUILayout.Space(8);
             if (EditorGUILayout.LinkButton("Project settings"))
                 ToabaSettingsProvider.Open();
+        }
+
+        /// <summary>The two parts of a key such as app_1/main, which a <see cref="Remote{T}"/> reads by.</summary>
+        internal static (string First, string Second) Split(string key)
+        {
+            var parts = key.Split('/', 2);
+            return (parts[0], parts[1]);
         }
 
         /// <summary>Sets a string field of the project's settings, with undo.</summary>

@@ -5,7 +5,7 @@ using UnityEngine.ResourceManagement.ResourceProviders;
 namespace Toaba
 {
     /// <summary>
-    /// Loads the bundles under <see cref="ContentPath.LoadPath"/> from Toaba's content on the
+    /// Loads the bundles under <see cref="ContentPath.Url"/> from Toaba's content on the
     /// device, downloading and checking a bundle first when it isn't there. Other bundles, and
     /// every bundle in the browser, load as Addressables loads them.
     /// </summary>
@@ -14,14 +14,13 @@ namespace Toaba
     {
         public override void Provide(ProvideHandle handle)
         {
-            var path = ContentPath.BundlePath(handle.Location, handle.ResourceManager.TransformInternalId(handle.Location));
-            if (path == null)
+            if (!(ContentPath.Bundle(handle.Location, handle.ResourceManager.TransformInternalId(handle.Location)) is { } bundle))
             {
                 base.Provide(handle);
                 return;
             }
             UnloadingBundles.TryGetValue(handle.Location.InternalId, out var unloading);
-            new BundleLoad(handle, path, unloading).Start();
+            new BundleLoad(handle, bundle.Set, bundle.Path, unloading).Start();
         }
 
         public override void Release(IResourceLocation location, object asset)

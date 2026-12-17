@@ -79,8 +79,13 @@ namespace Toaba
                     request.SetRequestHeader("Authorization", "Bearer " + bucket.Value);
         }
 
+        /// <summary>The URL every set's files are under.</summary>
+        internal string Url => api.Url(AppPath);
+
+        string AppPath => $"/v1/content/apps/{Uri.EscapeDataString(appId)}";
+
         string BucketPath(string environment, string bucket) =>
-            $"/v1/content/apps/{Uri.EscapeDataString(appId)}"
+            AppPath
             + $"/environments/{Escaped(environment, nameof(environment))}"
             + $"/buckets/{Escaped(bucket, nameof(bucket))}";
 

@@ -7,6 +7,7 @@
 - The Toaba window opens when the editor starts, unless Show at startup is off.
 - The window's Functions card creates the project in Assets/Functions and deploys it; invocations update as you edit.
 - Invoking a function that returns a string gives its text.
+- The window's Content card sets up Addressables and releases its content to Toaba.
 
 ## 0.6.0
 

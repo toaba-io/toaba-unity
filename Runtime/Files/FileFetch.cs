@@ -143,7 +143,7 @@ namespace Toaba
         }
 
         // An error with one of Toaba's codes, such as not_found, is final.
-        static bool CanRetry(ToabaException error) =>
+        internal static bool CanRetry(ToabaException error) =>
             error.Code == ErrorCodes.NetworkError || error.Code == ErrorCodes.UnexpectedResponse
             || error.Status == 408 || error.Status == 429 || error.Status >= 500;
     }
