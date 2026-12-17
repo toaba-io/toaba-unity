@@ -177,6 +177,13 @@ namespace Toaba
         internal const string Forbidden = "forbidden";
         internal const string NamesClash = "names_clash";
 
+        // The device login's answers, which the editor acts on.
+        internal const string AuthorizationPending = "authorization_pending";
+        internal const string SlowDown = "slow_down";
+        internal const string AccessDenied = "access_denied";
+        internal const string ExpiredToken = "expired_token";
+        internal const string InvalidGrant = "invalid_grant";
+
         // Answers the SDK acts on. The ones that end the session reach the game as NotSignedIn.
         internal const string InvalidAccessToken = "invalid_access_token";
         internal const string SessionBusy = "session_busy";

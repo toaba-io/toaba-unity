@@ -2,10 +2,11 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEditor;
+using UnityEngine;
 
 namespace Toaba.Editor
 {
-    /// <summary>What the Generate menu items share: one runs at a time, with progress, cancel and an error dialog.</summary>
+    /// <summary>What the generators share: one runs at a time, with progress and cancel.</summary>
     internal static class GeneratorMenu
     {
         internal const string Settings = "Project Settings → Toaba";
@@ -14,15 +15,20 @@ namespace Toaba.Editor
 
         public static bool Idle => !running;
 
-        /// <param name="missing">Such as "Enter the app ID".</param>
-        /// <param name="what">What is generated, such as "the game data".</param>
-        public static void AskForSettings(string missing, string what)
+        /// <summary>For a menu item: shows the explained error in a dialog.</summary>
+        public static async void Run(string title, string detail, Func<CancellationToken, Task<string>> generate, Func<Exception, string> explain)
         {
-            if (EditorUtility.DisplayDialog("Toaba", $"{missing} in {Settings}, then generate {what} again.", "Open Settings", "Cancel"))
-                SettingsService.OpenProjectSettings(ToabaSettingsProvider.Page);
+            var (failed, line) = await RunAsync(title, detail, generate, explain);
+            if (failed)
+                EditorUtility.DisplayDialog("Toaba", line, "OK");
         }
 
-        public static async void Run(string title, string detail, Func<CancellationToken, Task> generate, Func<Exception, string> explain)
+        /// <summary>
+        /// Runs <paramref name="generate"/>, which answers what it wrote, and logs that. Answers it, or
+        /// the explained error, or no line when the generation was cancelled.
+        /// </summary>
+        public static async Task<(bool Failed, string Line)> RunAsync(
+            string title, string detail, Func<CancellationToken, Task<string>> generate, Func<Exception, string> explain)
         {
             running = true;
             using var cancel = new CancellationTokenSource();
@@ -34,17 +40,20 @@ namespace Toaba.Editor
             });
             try
             {
-                await generate(cancel.Token);
+                var line = await generate(cancel.Token);
                 Progress.Finish(progress);
+                Debug.Log(line);
+                return (false, line);
             }
             catch (OperationCanceledException)
             {
                 Progress.Finish(progress, Progress.Status.Canceled);
+                return (false, null);
             }
             catch (Exception error)
             {
                 Progress.Finish(progress, Progress.Status.Failed);
-                EditorUtility.DisplayDialog("Toaba", explain(error), "OK");
+                return (true, explain(error));
             }
             finally
             {

@@ -7,7 +7,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
-using Debug = UnityEngine.Debug;
 
 namespace Toaba.Editor
 {
@@ -27,7 +26,9 @@ namespace Toaba.Editor
             var project = ToabaSettings.Load()?.FunctionsProject?.Trim();
             if (string.IsNullOrEmpty(project))
             {
-                GeneratorMenu.AskForSettings("Enter the path of your functions project", "the functions code");
+                var ask = $"Enter the path of your functions project in {GeneratorMenu.Settings}, then generate the functions code again.";
+                if (EditorUtility.DisplayDialog("Toaba", ask, "Open Settings", "Cancel"))
+                    SettingsService.OpenProjectSettings(ToabaSettingsProvider.Page);
                 return;
             }
 
@@ -38,8 +39,8 @@ namespace Toaba.Editor
                 if (GeneratedCode.Write(Folder, new[] { ("Functions" + GeneratedCode.Extension, code) }))
                     AssetDatabase.Refresh();
                 var raw = description["raw"].Values<string>().ToList();
-                Debug.Log($"Toaba generated the code to call {description["functions"].Count()} functions in {Folder}."
-                          + (raw.Count == 0 ? "" : $" Left out, as they answer HTTP themselves: {string.Join(", ", raw)}."));
+                return $"Toaba generated the code to call {description["functions"].Count()} functions in {Folder}."
+                       + (raw.Count == 0 ? "" : $" Left out, as they answer HTTP themselves: {string.Join(", ", raw)}.");
             }, error => error.Message);
         }
 

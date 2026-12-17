@@ -15,21 +15,24 @@ namespace Toaba
 
     internal static class SecureStore
     {
+        public static ISecureStore ForPlatform(string appId) =>
+            ForPlatform(appId, Path.Combine(Application.persistentDataPath, "Toaba", appId));
+
         // Chosen at compile time, checking the Editor before the build target: a Linux Editor
         // targeting Windows still defines UNITY_STANDALONE_WIN.
-        public static ISecureStore ForPlatform(string appId)
+        /// <param name="name">Names the values in the Keychain and the browser.</param>
+        /// <param name="folder">Where the files are on the other platforms.</param>
+        public static ISecureStore ForPlatform(string name, string folder)
         {
 #if UNITY_EDITOR_WIN || (!UNITY_EDITOR && UNITY_STANDALONE_WIN)
-            return new DpapiStore(new FileStore(Folder(appId)));
+            return new DpapiStore(new FileStore(folder));
 #elif UNITY_EDITOR_OSX || (!UNITY_EDITOR && UNITY_STANDALONE_OSX)
-            return new KeychainStore($"io.toaba.{appId}");
+            return new KeychainStore($"io.toaba.{name}");
 #elif !UNITY_EDITOR && UNITY_WEBGL
-            return new BrowserStore($"toaba.{appId}.");
+            return new BrowserStore($"toaba.{name}.");
 #else
-            return new FileStore(Folder(appId));
+            return new FileStore(folder);
 #endif
         }
-
-        static string Folder(string appId) => Path.Combine(Application.persistentDataPath, "Toaba", appId);
     }
 }

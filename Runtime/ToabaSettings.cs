@@ -12,6 +12,7 @@ namespace Toaba
         [SerializeField] string contentEnvironment;
         [SerializeField] string contentBucket;
         [SerializeField] string contentTag;
+        [SerializeField] string gameDataChannel;
         [SerializeField] string gameDataBookmark;
         [SerializeField] string gameDataNamespace;
         [SerializeField] string functionsProject;
@@ -25,7 +26,10 @@ namespace Toaba
         public string ContentBucket => contentBucket;
         public string ContentTag => contentTag;
 
-        /// <summary>The bookmark the game data code is generated from; the one main serves when empty.</summary>
+        /// <summary>The channel the game data code is generated from, when no bookmark is set; main when empty.</summary>
+        public string GameDataChannel => gameDataChannel;
+
+        /// <summary>The bookmark the game data code is generated from, in place of a channel.</summary>
         public string GameDataBookmark => gameDataBookmark;
 
         /// <summary>The namespace of the generated game data code; GameDefinitions when empty.</summary>

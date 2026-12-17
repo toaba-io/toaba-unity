@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The editor signs in with your Toaba login; generating game data code needs it.
+
 ## 0.6.0
 
 - Dashboard channel and attribute changes reach the game at launch and on return to the foreground.

@@ -11,8 +11,7 @@ In Unity, open **Window → Package Manager**, select **+ → Install package fr
 https://github.com/toaba-io/toaba-unity.git
 ```
 
-Then open **Tools → Toaba → Settings** and enter your app's ID and publishable key from the
-[dashboard](https://app.toaba.io).
+Then open **Tools → Toaba → Open Window**, sign in, and pick your app.
 
 ## Documentation
 

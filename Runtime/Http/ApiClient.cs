@@ -41,7 +41,7 @@ namespace Toaba.Http
             string baseUrl = null,
             Func<TimeSpan, CancellationToken, Awaitable> wait = null,
             Func<double> realtime = null)
-            : this(apiKey, (baseUrl ?? DefaultUrl()).TrimEnd('/'), wait ?? WaitRealtimeAsync,
+            : this(apiKey, (baseUrl ?? DefaultUrl(ProductionUrl)).TrimEnd('/'), wait ?? WaitRealtimeAsync,
                 realtime ?? (() => Time.realtimeSinceStartupAsDouble), new Dictionary<string, string>())
         {
         }
@@ -70,33 +70,61 @@ namespace Toaba.Http
         // to the stored file.
         static bool KeyInQuery(bool download) => InBrowser && download;
 
-        static string DefaultUrl()
+        internal static string DefaultUrl(string productionUrl)
         {
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             var url = Environment.GetEnvironmentVariable("TOABA_API_URL");
             if (!string.IsNullOrWhiteSpace(url))
                 return url;
 #endif
-            return ProductionUrl;
+            return productionUrl;
         }
 
         /// <summary>A copy that sends <paramref name="headers"/> with every request.</summary>
         public ApiClient WithHeaders(IReadOnlyDictionary<string, string> headers) =>
             new ApiClient(apiKey, baseUrl, wait, realtime, headers);
 
-        public async Awaitable<ApiResponse> SendAsync(
+        public Awaitable<ApiResponse> SendAsync(
             string method,
             string path,
             object body = null,
             string accessToken = null,
             CancellationToken cancellation = default,
-            RequestOptions extra = null)
+            RequestOptions extra = null) =>
+            SendContentAsync(
+                method,
+                path,
+                body == null ? null : Encoding.UTF8.GetBytes(Json.Serialize(body)),
+                "application/json",
+                accessToken,
+                cancellation,
+                extra);
+
+        /// <summary>Posts <paramref name="form"/> as application/x-www-form-urlencoded, as OAuth asks.</summary>
+        public Awaitable<ApiResponse> PostFormAsync(
+            string path, IEnumerable<(string Name, string Value)> form, CancellationToken cancellation = default) =>
+            SendContentAsync(
+                "POST",
+                path,
+                Encoding.UTF8.GetBytes(QueryString(form)),
+                "application/x-www-form-urlencoded",
+                null,
+                cancellation,
+                null);
+
+        async Awaitable<ApiResponse> SendContentAsync(
+            string method,
+            string path,
+            byte[] content,
+            string contentType,
+            string accessToken,
+            CancellationToken cancellation,
+            RequestOptions extra)
         {
-            var json = body == null ? null : Encoding.UTF8.GetBytes(Json.Serialize(body));
             for (var waits = 0; ; waits++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                using var web = Request(method, path, json, accessToken);
+                using var web = Request(method, path, content, contentType, accessToken);
                 if (extra?.IfNoneMatch != null)
                     web.SetRequestHeader("If-None-Match", extra.IfNoneMatch);
                 if (extra?.Headers != null)
@@ -145,7 +173,7 @@ namespace Toaba.Http
             cancellation.ThrowIfCancellationRequested();
             var offset = File.Exists(file) ? new FileInfo(file).Length : 0;
             using var web = accessToken == null
-                ? Request("GET", path, null, null, new DownloadHandlerFile(file, true))
+                ? Request("GET", path, null, null, null, new DownloadHandlerFile(file, true))
                 : new UnityWebRequest(
                     await RedirectAsync(path, accessToken, cancellation), "GET", new DownloadHandlerFile(file, true), null);
             // Unity's timeout is for the whole request, so a stalled download is timed here.
@@ -193,7 +221,7 @@ namespace Toaba.Http
         // credential besides the signature in a signed URL, so the token isn't sent there.
         async Awaitable<string> RedirectAsync(string path, string accessToken, CancellationToken cancellation)
         {
-            using var web = Request("GET", path, null, accessToken);
+            using var web = Request("GET", path, null, null, accessToken);
             web.redirectLimit = 0;
             using (cancellation.Register(web.Abort))
                 await web.SendWebRequest();
@@ -241,21 +269,21 @@ namespace Toaba.Http
 
         // UnityWebRequest because HttpClient doesn't work on WebGL.
         UnityWebRequest Request(
-            string method, string path, byte[] json, string accessToken, DownloadHandler download = null)
+            string method, string path, byte[] content, string contentType, string accessToken, DownloadHandler download = null)
         {
-            var upload = json == null ? null : new UploadHandlerRaw(json);
+            var upload = content == null ? null : new UploadHandlerRaw(content);
             var keyInQuery = KeyInQuery(download: download != null);
             var url = keyInQuery ? BrowserUrl(path, Array.Empty<(string, string)>()) : baseUrl + path;
             var web = new UnityWebRequest(url, method, download ?? new DownloadHandlerBuffer(), upload);
             web.timeout = TimeoutSeconds;
             foreach (var header in headers)
                 web.SetRequestHeader(header.Key, header.Value);
-            if (!keyInQuery)
+            if (!keyInQuery && apiKey != null)
                 web.SetRequestHeader("apikey", apiKey);
             if (download == null)
                 web.SetRequestHeader("Accept", "application/json");
-            if (json != null)
-                web.SetRequestHeader("Content-Type", "application/json");
+            if (content != null)
+                web.SetRequestHeader("Content-Type", contentType);
             if (accessToken != null)
                 web.SetRequestHeader("Authorization", "Bearer " + accessToken);
             return web;
