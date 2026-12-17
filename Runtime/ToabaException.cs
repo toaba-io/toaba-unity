@@ -173,7 +173,7 @@ namespace Toaba
         internal const string IdempotencyKeyInUse = "idempotency_key_in_use";
         internal const string FunctionConflict = "function_conflict";
 
-        // Explained by Tools → Toaba → Generate Game Data Code.
+        // Explained by the game data code generator.
         internal const string Forbidden = "forbidden";
         internal const string NamesClash = "names_clash";
 

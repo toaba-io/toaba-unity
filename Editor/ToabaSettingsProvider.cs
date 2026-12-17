@@ -14,7 +14,7 @@ namespace Toaba.Editor
         static readonly GUIContent TagLabel = new GUIContent("Tag", "Such as live-1.4, one for each client version. The latest tag moves with every release.");
 
         static readonly GUIContent NamespaceLabel = new GUIContent(
-            "Namespace", "The C# namespace of the code Tools → Toaba → Generate Game Data Code writes. GameDefinitions when empty.");
+            "Namespace", "The C# namespace of the game data code the Toaba window generates. GameDefinitions when empty.");
 
         static readonly GUIContent FunctionsProjectLabel = new GUIContent(
             "Functions project",
@@ -48,7 +48,6 @@ namespace Toaba.Editor
                 keywords = new[] { "Toaba", "dotnet", "Functions" },
             };
 
-        [MenuItem("Tools/Toaba/Settings")]
         internal static void Open() => SettingsService.OpenProjectSettings(Page);
 
         static void Draw()

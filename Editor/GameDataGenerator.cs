@@ -45,25 +45,6 @@ namespace Toaba.Editor
 
         public string Source => Bookmark == null ? "What your game reads" : $"Bookmark {Bookmark}";
 
-        static bool CanGenerate(ToabaSettings settings) =>
-            EditorLogin.Current.Login != null && !string.IsNullOrWhiteSpace(settings?.AppId);
-
-        [MenuItem("Tools/Toaba/Generate Game Data Code", true)]
-        static bool CanRun() => GeneratorMenu.Idle;
-
-        [MenuItem("Tools/Toaba/Generate Game Data Code")]
-        static void Run()
-        {
-            var settings = ToabaSettings.Load();
-            if (!CanGenerate(settings))
-            {
-                ToabaWindow.Open();
-                return;
-            }
-            var generator = FromSettings(EditorLogin.Current, settings);
-            GeneratorMenu.Run(Title, generator.Source, generator.GenerateIntoProjectAsync, generator.Explain);
-        }
-
         /// <summary>Generates into <see cref="Folder"/> and answers what it wrote.</summary>
         public async Task<string> GenerateIntoProjectAsync(CancellationToken cancellation)
         {
