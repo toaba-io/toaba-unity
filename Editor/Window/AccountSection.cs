@@ -14,7 +14,6 @@ namespace Toaba.Editor
     internal sealed class AccountSection
     {
         const string PendingKey = "Toaba.SignIn";
-        static GUIStyle codeStyle;
 
         readonly Action repaint;
         CancellationTokenSource signingIn;
@@ -28,50 +27,61 @@ namespace Toaba.Editor
                 SignIn(_ => Task.FromResult(pending));
         }
 
+        public bool SigningIn => signingIn != null;
+
         static DeviceAuthorization Pending() =>
             Json.Deserialize<DeviceAuthorization>(SessionState.GetString(PendingKey, "")) is { } pending
             && pending.ExpireTime > DateTimeOffset.UtcNow
                 ? pending
                 : null;
 
-        public void Draw()
+        /// <summary>The window while no one is signed in: the welcome, or the sign-in under way.</summary>
+        public void Draw() => WindowGui.Welcome(signingIn != null ? DrawSigningIn : DrawSignedOut);
+
+        public void DrawStrip(Login login)
         {
-            var login = EditorLogin.Current.Login;
-            if (signingIn != null)
-                DrawSigningIn();
-            else if (login != null)
+            WindowGui.HeaderLines(login.Person ?? login.Org.Name, login.Person == null ? null : login.Org.Name);
+            GUILayout.Space(10);
+            if (WindowGui.HeaderButton("Sign out"))
+                SignOut();
+        }
+
+        void DrawSignedOut()
+        {
+            WindowGui.Lead("Connect this project to its Toaba app and generate code for its game data.");
+            GUILayout.Space(16);
+            WindowGui.Row(() =>
             {
-                if (login.Person != null)
-                    EditorGUILayout.LabelField("Signed in as", login.Person);
-                EditorGUILayout.LabelField("Org", login.Org.Name);
-                if (GUILayout.Button("Sign out", GUILayout.Width(120)))
-                    SignOut();
-            }
-            else
-            {
-                EditorGUILayout.LabelField(
-                    "Sign in with your Toaba account to pick your app and generate game data code.", EditorStyles.wordWrappedLabel);
-                if (GUILayout.Button("Sign in", GUILayout.Width(120)))
+                if (WindowGui.Primary("Sign in"))
                     SignIn(Start);
-            }
+            }, centered: true);
+            GUILayout.Space(6);
+            WindowGui.Note("You approve the sign-in in your browser.");
             if (error != null)
+            {
+                GUILayout.Space(10);
                 EditorGUILayout.HelpBox(error, MessageType.Error);
+            }
         }
 
         void DrawSigningIn()
         {
             if (device == null)
-                EditorGUILayout.LabelField("Starting the sign-in…");
+                WindowGui.Lead("Starting the sign-in…");
             else
             {
-                EditorGUILayout.LabelField("Approve the sign-in in your browser if it shows this code:", EditorStyles.wordWrappedLabel);
-                codeStyle ??= new GUIStyle(EditorStyles.boldLabel) { fontSize = 20 };
-                EditorGUILayout.SelectableLabel(device.UserCode, codeStyle, GUILayout.Height(30));
-                if (GUILayout.Button("Open the page again", GUILayout.Width(160)))
-                    Application.OpenURL(device.Page);
+                WindowGui.Lead("Approve the sign-in in your browser if it shows this code:");
+                GUILayout.Space(10);
+                WindowGui.Code(device.UserCode);
             }
-            if (GUILayout.Button("Cancel", GUILayout.Width(120)))
-                Cancel();
+            GUILayout.Space(14);
+            WindowGui.Row(() =>
+            {
+                if (device != null && WindowGui.Secondary("Open the page again"))
+                    Application.OpenURL(device.Page);
+                if (WindowGui.Secondary("Cancel"))
+                    Cancel();
+            }, centered: true);
         }
 
         public void Cancel() => signingIn?.Cancel();

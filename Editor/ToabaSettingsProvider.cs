@@ -49,7 +49,7 @@ namespace Toaba.Editor
             };
 
         [MenuItem("Tools/Toaba/Settings")]
-        static void Open() => SettingsService.OpenProjectSettings(Page);
+        internal static void Open() => SettingsService.OpenProjectSettings(Page);
 
         static void Draw()
         {
@@ -75,7 +75,7 @@ namespace Toaba.Editor
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Game data", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
-                "Tools → Toaba → Open Window picks the channel or bookmark the code is generated from.", MessageType.None);
+                "The code is generated from what your game reads, or from a bookmark picked in Tools → Toaba → Open Window.", MessageType.None);
             EditorGUILayout.PropertyField(settings.FindProperty("gameDataNamespace"), NamespaceLabel);
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Functions", EditorStyles.boldLabel);

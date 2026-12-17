@@ -11,6 +11,7 @@ namespace Toaba.Editor
     internal sealed class ToabaWindow : EditorWindow
     {
         internal const string Name = "the Toaba window";
+        const string Docs = "https://docs.toaba.io/docs/engines/unity";
 
         AccountSection account;
         AppSection app;
@@ -18,10 +19,12 @@ namespace Toaba.Editor
         Vector2 scroll;
 
         [MenuItem("Tools/Toaba/Open Window")]
-        public static void Open() => GetWindow<ToabaWindow>("Toaba");
+        public static void Open() => GetWindow<ToabaWindow>();
 
         void OnEnable()
         {
+            titleContent = new GUIContent("Toaba", WindowGui.Icon);
+            minSize = new Vector2(380, 320);
             account = new AccountSection(RepaintIfOpen);
             app = new AppSection(RepaintIfOpen);
             gameData = new GameDataSection(RepaintIfOpen);
@@ -41,28 +44,43 @@ namespace Toaba.Editor
         void OnGUI()
         {
             var settings = ToabaSettings.Load();
-            using var scrolled = new EditorGUILayout.ScrollViewScope(scroll);
-            scroll = scrolled.scrollPosition;
-            Box("Account", account.Draw);
-            Box("App", () => app.Draw(settings));
-            Box("Game data", () => gameData.Draw(settings, app.Lists(settings?.AppId)));
-        }
-
-        static void Box(string title, Action draw)
-        {
-            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            var login = account.SigningIn ? null : EditorLogin.Current.Login;
+            EditorGUIUtility.labelWidth = WindowGui.LabelWidth;
+            WindowGui.Header(login == null ? null : () => account.DrawStrip(login));
+            using (var scrolled = new EditorGUILayout.ScrollViewScope(scroll))
             {
-                EditorGUILayout.LabelField(title, EditorStyles.boldLabel);
-                draw();
+                scroll = scrolled.scrollPosition;
+                if (login == null)
+                    account.Draw();
+                else
+                {
+                    WindowGui.Card("App", AppSection.About, () => app.Draw(settings, login));
+                    if (app.Read)
+                        WindowGui.Card("Game data", GameDataSection.About, () => gameData.Draw(settings, app.Lists(settings?.AppId)));
+                }
             }
+            WindowGui.Footer(DrawFooter);
+            EditorGUIUtility.labelWidth = 0;
         }
 
-        /// <summary>Sets string fields of the project's settings, with undo.</summary>
-        internal static void SetSettings(ToabaSettings settings, params (string Property, string Value)[] values)
+        static void DrawFooter()
+        {
+            var show = WindowStartup.ShowAtStartup;
+            if (GUILayout.Toggle(show, "Show at startup") != show)
+                WindowStartup.ShowAtStartup = !show;
+            GUILayout.FlexibleSpace();
+            if (EditorGUILayout.LinkButton("Documentation"))
+                Application.OpenURL(Docs);
+            GUILayout.Space(8);
+            if (EditorGUILayout.LinkButton("Project settings"))
+                ToabaSettingsProvider.Open();
+        }
+
+        /// <summary>Sets a string field of the project's settings, with undo.</summary>
+        internal static void SetSetting(ToabaSettings settings, string property, string value)
         {
             var serialized = new SerializedObject(settings);
-            foreach (var (property, value) in values)
-                serialized.FindProperty(property).stringValue = value;
+            serialized.FindProperty(property).stringValue = value;
             if (serialized.ApplyModifiedProperties())
                 AssetDatabase.SaveAssetIfDirty(settings);
         }
@@ -84,6 +102,8 @@ namespace Toaba.Editor
         public T Value { get; private set; }
 
         public string Error { get; private set; }
+
+        public string Waiting(string what) => Error != null ? $"Couldn't read {what}" : $"Reading {what}…";
 
         public void For(string wanted)
         {
@@ -121,12 +141,12 @@ namespace Toaba.Editor
     internal sealed class Choices<T>
     {
         public readonly List<T> Items;
-        public readonly string[] Labels;
+        public readonly GUIContent[] Labels;
 
         public Choices(IEnumerable<T> items, Func<T, string> label)
         {
             Items = items.ToList();
-            Labels = Items.Select(label).ToArray();
+            Labels = Items.Select(item => new GUIContent(label(item))).ToArray();
         }
     }
 }

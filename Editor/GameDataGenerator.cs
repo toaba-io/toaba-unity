@@ -11,12 +11,13 @@ using UnityEngine;
 
 namespace Toaba.Editor
 {
-    /// <summary>Writes the game data code Toaba generates from a channel's or bookmark's deploy into a folder.</summary>
+    /// <summary>Writes the game data code Toaba generates from a bookmark's deploy into a folder.</summary>
     internal sealed class GameDataGenerator
     {
         internal const string Folder = "Assets/Toaba/Generated/GameData";
         internal const string DefaultNamespace = "GameDefinitions";
         internal const string Title = "Generate Game Data Code";
+        internal const string NothingServed = "Your game reads nothing yet. Deploy game data in the dashboard.";
         const string Target = "csharp";
         const string Settings = GeneratorMenu.Settings;
         static readonly char[] UnsafeCharacters = { '\\', ':' };
@@ -24,33 +25,27 @@ namespace Toaba.Editor
         readonly EditorLogin login;
         readonly string appId;
 
-        /// <summary>The bookmark set, or null for the one <see cref="Channel"/> serves.</summary>
+        /// <summary>The bookmark set, or null for the one main serves, which the game reads.</summary>
         public string Bookmark { get; }
-
-        public string Channel { get; }
 
         public string Namespace { get; }
 
-        /// <param name="channel">Main when empty.</param>
-        /// <param name="bookmark">The one the channel serves when empty.</param>
+        /// <param name="bookmark">The one main serves when empty.</param>
         /// <param name="gameNamespace">GameDefinitions when empty.</param>
-        public GameDataGenerator(EditorLogin login, string appId, string channel, string bookmark, string gameNamespace)
+        public GameDataGenerator(EditorLogin login, string appId, string bookmark, string gameNamespace)
         {
             this.login = login;
             this.appId = appId?.Trim();
-            Channel = string.IsNullOrWhiteSpace(channel) ? PlayersService.MainChannel : channel.Trim();
             Bookmark = string.IsNullOrWhiteSpace(bookmark) ? null : bookmark.Trim();
             Namespace = string.IsNullOrWhiteSpace(gameNamespace) ? DefaultNamespace : gameNamespace.Trim();
         }
 
         public static GameDataGenerator FromSettings(EditorLogin login, ToabaSettings settings) =>
-            new GameDataGenerator(login, settings.AppId, settings.GameDataChannel, settings.GameDataBookmark, settings.GameDataNamespace);
+            new GameDataGenerator(login, settings.AppId, settings.GameDataBookmark, settings.GameDataNamespace);
 
-        public string Source => Label(Channel, Bookmark);
+        public string Source => Bookmark == null ? "What your game reads" : $"Bookmark {Bookmark}";
 
-        public static string Label(string channel, string bookmark) => bookmark == null ? $"Channel {channel}" : $"Bookmark {bookmark}";
-
-        public static bool CanGenerate(ToabaSettings settings) =>
+        static bool CanGenerate(ToabaSettings settings) =>
             EditorLogin.Current.Login != null && !string.IsNullOrWhiteSpace(settings?.AppId);
 
         [MenuItem("Tools/Toaba/Generate Game Data Code", true)]
@@ -81,7 +76,9 @@ namespace Toaba.Editor
         /// <summary>Returns the code and whether any file changed.</summary>
         public async Awaitable<(GameDataCode Code, bool Changed)> GenerateAsync(string folder, CancellationToken cancellation = default)
         {
-            var bookmark = Bookmark ?? await ChannelBookmarkAsync(cancellation);
+            var bookmark = Bookmark
+                ?? await ServedAsync(login, appId, cancellation)
+                ?? throw new ToabaException(ErrorCodes.NotFound, NothingServed);
             var path = $"/v1/game_code/apps/{Uri.EscapeDataString(appId)}/bookmarks/{Uri.EscapeDataString(bookmark)}/code?"
                 + ApiClient.QueryString(new[]
                 {
@@ -89,36 +86,36 @@ namespace Toaba.Editor
                     ("format", GameDataSchema.Format.ToString(CultureInfo.InvariantCulture)),
                     ("namespace", Namespace),
                 });
-            var code = await NotFoundSays(
-                Bookmark == null
-                    ? NothingServed
-                    : $"Bookmark {Bookmark} has no deploy yet. Deploy game data to it in the dashboard, or pick another in {ToabaWindow.Name}.",
-                () => login.GetAsync<GameDataCode>(path, cancellation));
-            return (code, Write(folder, code?.Files));
-        }
-
-        async Task<string> ChannelBookmarkAsync(CancellationToken cancellation)
-        {
-            var channel = await NotFoundSays(
-                $"The app has no channel {Channel}. Pick a channel or bookmark in {ToabaWindow.Name}.",
-                () => login.GetAsync<ChannelAnswer>(GameDataService.ChannelPath(appId, Channel), cancellation));
-            return channel?.EffectiveBookmark ?? throw new ToabaException(ErrorCodes.NotFound, NothingServed);
-        }
-
-        static async Task<T> NotFoundSays<T>(string message, Func<Task<T>> read)
-        {
             try
             {
-                return await read();
+                var code = await login.GetAsync<GameDataCode>(path, cancellation);
+                return (code, Write(folder, code?.Files));
             }
             catch (ToabaException error) when (error.Code == ErrorCodes.NotFound)
             {
-                throw new ToabaException(error.Code, message, error.Status, requestId: error.RequestId);
+                throw new ToabaException(
+                    error.Code,
+                    Bookmark == null
+                        ? NothingServed
+                        : $"Bookmark {Bookmark} has no deploy yet. Deploy game data to it in the dashboard, or pick What your game reads in {ToabaWindow.Name}.",
+                    error.Status,
+                    requestId: error.RequestId);
             }
         }
 
-        string NothingServed =>
-            $"Channel {Channel} serves no game data yet. Deploy game data in the dashboard, or pick a bookmark in {ToabaWindow.Name}.";
+        /// <summary>The bookmark main serves, which the game reads, or null when it serves none.</summary>
+        internal static async Task<string> ServedAsync(EditorLogin login, string appId, CancellationToken cancellation = default)
+        {
+            try
+            {
+                return (await login.GetAsync<ChannelAnswer>(GameDataService.ChannelPath(appId, PlayersService.MainChannel), cancellation))
+                    ?.EffectiveBookmark;
+            }
+            catch (ToabaException error) when (error.Code == ErrorCodes.NotFound)
+            {
+                return null;
+            }
+        }
 
         /// <summary>
         /// Writes the answer's files with <see cref="GeneratedCode.Write"/>, or nothing when a path

@@ -35,8 +35,8 @@ namespace Toaba.Tests
                 Directory.Delete(parent, true);
         }
 
-        GameDataGenerator Generator(string bookmark = "production", string gameNamespace = null, string channel = null) =>
-            new GameDataGenerator(login, "app_1", channel, bookmark, gameNamespace);
+        GameDataGenerator Generator(string bookmark = "production", string gameNamespace = null) =>
+            new GameDataGenerator(login, "app_1", bookmark, gameNamespace);
 
         void AnswerChannel(string id, string effectiveBookmark) => server.Answer(
             200,
@@ -75,31 +75,25 @@ namespace Toaba.Tests
             : new Dictionary<string, string>();
 
         [Test]
-        public async Task A_generation_reads_the_bookmark_a_channel_serves_and_asks_for_its_code_with_the_login()
+        public async Task A_generation_reads_the_bookmark_main_serves_unless_one_is_set_and_asks_for_its_code_with_the_login()
         {
             AnswerChannel("main", "live");
             AnswerFiles(("GameData.g.cs", "// one"));
-            AnswerChannel("qa", "qa-build");
             AnswerFiles(("GameData.g.cs", "// two"));
-            AnswerFiles(("GameData.g.cs", "// three"));
 
             await Generator(" ").GenerateAsync(folder);
-            await Generator(null, channel: " qa ").GenerateAsync(folder);
-            await Generator(" staging ", "My.Game", "qa").GenerateAsync(folder);
+            await Generator(" staging ", "My.Game").GenerateAsync(folder);
 
             var requests = server.Requests;
             Assert.That(requests.Select(request => (request.Method, request.Path)), Is.EqualTo(new[]
             {
                 ("GET", "/v1/game_data/apps/app_1/channels/main"),
                 ("GET", "/v1/game_code/apps/app_1/bookmarks/live/code"),
-                ("GET", "/v1/game_data/apps/app_1/channels/qa"),
-                ("GET", "/v1/game_code/apps/app_1/bookmarks/qa-build/code"),
                 ("GET", "/v1/game_code/apps/app_1/bookmarks/staging/code"),
             }));
             var queries = requests.Where(request => request.Path.EndsWith("/code")).Select(request => ApiClient.ParseQuery(request.Target));
             Assert.That(queries.Select(query => (query["target"], query["format"], query["namespace"])), Is.EqualTo(new[]
             {
-                ("csharp", "1", "GameDefinitions"),
                 ("csharp", "1", "GameDefinitions"),
                 ("csharp", "1", "My.Game"),
             }));
@@ -108,20 +102,26 @@ namespace Toaba.Tests
         }
 
         [Test]
-        public async Task A_channel_that_is_missing_or_serves_nothing_is_explained()
+        public async Task A_game_that_reads_nothing_yet_or_a_bookmark_without_a_deploy_is_explained()
         {
             server.Answer(404, "{\"error\":\"not_found\"}");
             AnswerChannel("main", null);
-            var beta = Generator(null, channel: "beta");
+            AnswerChannel("main", "live");
+            server.Answer(404, "{\"error\":\"not_found\"}");
+            server.Answer(404, "{\"error\":\"not_found\"}");
             var main = Generator(null);
+            var staging = Generator("staging");
 
-            var missing = await Expect.Throws<ToabaException>(async () => await beta.GenerateAsync(folder));
-            var empty = await Expect.Throws<ToabaException>(async () => await main.GenerateAsync(folder));
+            var noMain = await Expect.Throws<ToabaException>(async () => await main.GenerateAsync(folder));
+            var nothingServed = await Expect.Throws<ToabaException>(async () => await main.GenerateAsync(folder));
+            var servedWithoutDeploy = await Expect.Throws<ToabaException>(async () => await main.GenerateAsync(folder));
+            var noDeploy = await Expect.Throws<ToabaException>(async () => await staging.GenerateAsync(folder));
 
-            Assert.That((missing.Code, missing.Status), Is.EqualTo((ErrorCodes.NotFound, 404)));
-            Assert.That(beta.Explain(missing), Is.EqualTo("The app has no channel beta. Pick a channel or bookmark in the Toaba window."));
-            Assert.That(main.Explain(empty), Does.StartWith("Channel main serves no game data yet. Deploy game data in the dashboard"));
-            Assert.That(server.Requests.Count, Is.EqualTo(2));
+            Assert.That(new[] { noMain, nothingServed, servedWithoutDeploy, noDeploy }.Select(error => error.Code), Is.All.EqualTo(ErrorCodes.NotFound));
+            Assert.That(new[] { noMain, nothingServed, servedWithoutDeploy }.Select(main.Explain), Is.All.EqualTo(GameDataGenerator.NothingServed));
+            Assert.That(staging.Explain(noDeploy), Is.EqualTo(
+                "Bookmark staging has no deploy yet. Deploy game data to it in the dashboard, or pick What your game reads in the Toaba window."));
+            Assert.That(server.Requests.Count, Is.EqualTo(5));
             Assert.That(Directory.Exists(folder), Is.False);
         }
 
@@ -228,12 +228,6 @@ namespace Toaba.Tests
                 var error = await Expect.Throws<ToabaException>(async () => await generator.GenerateAsync(folder));
                 Assert.That(generator.Explain(error), Does.Contain(expected), body);
             }
-
-            AnswerChannel("main", "live");
-            server.Answer(404, "{\"error\":\"not_found\"}");
-            var fromMain = Generator(null);
-            var none = await Expect.Throws<ToabaException>(async () => await fromMain.GenerateAsync(folder));
-            Assert.That(fromMain.Explain(none), Does.Contain("Channel main serves no game data yet. Deploy game data in the dashboard"));
 
             server.Dispose();
             var offline = await Expect.Throws<ToabaException>(async () => await generator.GenerateAsync(folder));

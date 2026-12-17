@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using UnityEditor;
@@ -6,89 +7,122 @@ using UnityEngine;
 
 namespace Toaba.Editor
 {
-    /// <summary>The channel or bookmark the game data code is generated from, and generating it.</summary>
+    /// <summary>
+    /// Generating the game data code: from what the game reads, the bookmark main serves, or from
+    /// another bookmark to try game data out before players get it.
+    /// </summary>
     internal sealed class GameDataSection
     {
+        public const string About = "Turns your templates into C# classes, so your game and your functions read game data with types, e.g. Banner.Cost. Generate again after you change a template.";
+
         readonly Action repaint;
-        readonly Remote<Choices<(string Channel, string Bookmark)>> sources;
-        (bool Failed, string Line)? result;
+        readonly Remote<Sources> sources;
+        readonly ResultLine result = new ResultLine("Toaba.GameData.Result");
+        bool? open;
 
         public GameDataSection(Action repaint)
         {
             this.repaint = repaint;
-            sources = new Remote<Choices<(string Channel, string Bookmark)>>(ReadSourcesAsync, repaint);
+            sources = new Remote<Sources>(ReadAsync, repaint);
         }
 
-        static async Task<Choices<(string Channel, string Bookmark)>> ReadSourcesAsync(string appId)
+        static async Task<Sources> ReadAsync(string appId)
         {
-            var path = $"/v1/game_data/apps/{Uri.EscapeDataString(appId)}";
-            var lists = await Task.WhenAll(
-                EditorLogin.Current.ListAsync<Listed>(path + "/channels"), EditorLogin.Current.ListAsync<Listed>(path + "/bookmarks"));
-            return new Choices<(string Channel, string Bookmark)>(
-                lists[0].Select(channel => (Channel: channel.Id, Bookmark: (string)null))
-                    .Concat(lists[1].Select(bookmark => (Channel: (string)null, Bookmark: bookmark.Id))),
-                source => GameDataGenerator.Label(source.Channel, source.Bookmark));
+            var bookmarks = EditorLogin.Current.ListAsync<BookmarkAnswer>($"/v1/game_data/apps/{Uri.EscapeDataString(appId)}/bookmarks");
+            var served = GameDataGenerator.ServedAsync(EditorLogin.Current, appId);
+            return new Sources(await served, await bookmarks);
         }
 
         public void Draw(ToabaSettings settings, bool appListed)
         {
-            var canGenerate = appListed && GameDataGenerator.CanGenerate(settings);
-            sources.For(canGenerate ? settings.AppId.Trim() : null);
-            if (!canGenerate)
+            sources.For(appListed ? settings.AppId.Trim() : null);
+            if (!appListed)
             {
-                EditorGUILayout.LabelField("Pick an app to generate the code of its game data.", EditorStyles.wordWrappedLabel);
+                WindowGui.Muted("Pick an app above to generate the code of its game data.");
                 return;
             }
 
-            var generator = GameDataGenerator.FromSettings(EditorLogin.Current, settings);
-            DrawSources(settings, generator);
-            using (new EditorGUI.DisabledScope(!GeneratorMenu.Idle))
-                if (GUILayout.Button("Generate code", GUILayout.Width(120)))
-                    Generate(generator);
-            if (result is { } shown)
-                EditorGUILayout.HelpBox(shown.Line, shown.Failed ? MessageType.Error : MessageType.Info);
+            var bookmark = settings.GameDataBookmark?.Trim() is { Length: > 0 } set ? set : null;
+            var (line, ready) = Summary(bookmark);
+            WindowGui.Line(line, sources.Reload);
+
+            GUILayout.Space(8);
+            WindowGui.Row(() =>
+            {
+                using (new EditorGUI.DisabledScope(!EditorJob.Idle || !ready))
+                    if (WindowGui.Primary("Generate code"))
+                        Generate(GameDataGenerator.FromSettings(EditorLogin.Current, settings));
+            });
+            WindowGui.Result(result);
+
+            GUILayout.Space(4);
+            var unfolded = open ?? bookmark != null;
+            if (EditorGUILayout.Foldout(unfolded, "Generate from another bookmark", true) != unfolded)
+                open = !unfolded;
+            if (unfolded)
+                WindowGui.Indented(() =>
+                {
+                    WindowGui.Muted("Use the templates of another bookmark, to try changes before players get them.");
+                    WindowGui.Dropdown(
+                        "Generate from", sources.Value?.Choices, sources.Value?.Choices.Items.IndexOf(bookmark ?? "") ?? -1,
+                        sources.Value != null ? "Pick a bookmark…" : sources.Waiting("the bookmarks"), picked => Pick(settings, picked));
+                });
         }
 
-        void DrawSources(ToabaSettings settings, GameDataGenerator generator)
+        (string Line, bool Ready) Summary(string bookmark) => (bookmark, sources.Value) switch
         {
-            if (sources.Error != null)
-            {
-                EditorGUILayout.HelpBox($"Couldn't read the app's channels and bookmarks. {sources.Error}", MessageType.Error);
-                if (GUILayout.Button("Try again", GUILayout.Width(120)))
-                    sources.Reload();
-                return;
-            }
-            if (sources.Value == null)
-            {
-                EditorGUILayout.LabelField("Reading the app's channels and bookmarks…");
-                return;
-            }
+            _ when sources.Error != null => ($"Couldn't read what your game reads. {sources.Error}", true),
+            (_, null) => (sources.Waiting("what your game reads"), true),
+            (null, { Served: null }) => (GameDataGenerator.NothingServed, false),
+            (null, var read) => ($"Your game reads <b>{read.Served}</b> (served on channel {PlayersService.MainChannel}){Deployed(read.Find(read.Served))}.", true),
+            (_, var read) when read.Find(bookmark) == null => ($"The app has no bookmark {bookmark}.", false),
+            (_, var read) when read.Find(bookmark).Change == null => ($"Bookmark {bookmark} has no deploy yet.", false),
+            (_, var read) when read.Served == bookmark => ($"Generating from bookmark <b>{bookmark}</b>, which your game reads{Deployed(read.Find(bookmark))}.", true),
+            (_, var read) => ($"Generating from bookmark <b>{bookmark}</b>. Your game reads {(read.Served == null ? "nothing yet" : $"<b>{read.Served}</b>")}.", true),
+        };
 
-            var index = sources.Value.Items.IndexOf((generator.Bookmark == null ? generator.Channel : null, generator.Bookmark));
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                var chosen = EditorGUILayout.Popup("Generate from", index, sources.Value.Labels);
-                if (chosen != index)
-                    ToabaWindow.SetSettings(
-                        settings,
-                        ("gameDataChannel", sources.Value.Items[chosen].Channel ?? ""),
-                        ("gameDataBookmark", sources.Value.Items[chosen].Bookmark ?? ""));
-                if (GUILayout.Button("Refresh", EditorStyles.miniButton, GUILayout.Width(60)))
-                    sources.Reload();
-            }
-            if (sources.Value.Items.Count == 0)
-                EditorGUILayout.HelpBox("The app has no game data yet. Deploy game data in the dashboard.", MessageType.Info);
-            else if (index < 0)
-                EditorGUILayout.HelpBox($"{generator.Source} isn't among the app's channels and bookmarks. Pick one of them.", MessageType.Warning);
+        static string Deployed(BookmarkAnswer bookmark) =>
+            bookmark?.Change?.DeployTime is { } deployed ? $" · deployed {WindowGui.Ago(DateTimeOffset.UtcNow - deployed)}" : "";
+
+        void Pick(ToabaSettings settings, string bookmark)
+        {
+            ToabaWindow.SetSetting(settings, "gameDataBookmark", bookmark);
+            repaint();
         }
 
         async void Generate(GameDataGenerator generator)
         {
-            result = null;
-            var outcome = await GeneratorMenu.RunAsync(
-                GameDataGenerator.Title, generator.Source, generator.GenerateIntoProjectAsync, generator.Explain);
-            result = outcome.Line == null ? null : outcome;
+            result.Set(false, null);
+            var (failed, line) = await EditorJob.RunAsync(GameDataGenerator.Title, generator.Source, generator.GenerateIntoProjectAsync, generator.Explain);
+            result.Set(failed, line);
             repaint();
+        }
+
+        sealed class Sources
+        {
+            public readonly string Served;
+            public readonly Choices<string> Choices;
+            readonly IReadOnlyList<BookmarkAnswer> bookmarks;
+
+            public Sources(string served, IReadOnlyList<BookmarkAnswer> bookmarks)
+            {
+                Served = served;
+                this.bookmarks = bookmarks;
+                Choices = new Choices<string>(bookmarks.Select(item => item.Id).Prepend(""), id => id == "" ? "What your game reads" : id);
+            }
+
+            public BookmarkAnswer Find(string id) => bookmarks.FirstOrDefault(item => item.Id == id);
+        }
+
+        sealed class BookmarkAnswer
+        {
+            public string Id { get; set; }
+            public BookmarkChange Change { get; set; }
+        }
+
+        sealed class BookmarkChange
+        {
+            public DateTimeOffset? DeployTime { get; set; }
         }
     }
 }

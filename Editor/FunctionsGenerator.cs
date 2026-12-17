@@ -28,7 +28,7 @@ namespace Toaba.Editor
             {
                 var ask = $"Enter the path of your functions project in {GeneratorMenu.Settings}, then generate the functions code again.";
                 if (EditorUtility.DisplayDialog("Toaba", ask, "Open Settings", "Cancel"))
-                    SettingsService.OpenProjectSettings(ToabaSettingsProvider.Page);
+                    ToabaSettingsProvider.Open();
                 return;
             }
 

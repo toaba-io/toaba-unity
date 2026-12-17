@@ -3,6 +3,8 @@
 ## Unreleased
 
 - The editor signs in with your Toaba login; generating game data code needs it.
+- Tools → Toaba → Open Window picks the app and the game data bookmark.
+- The Toaba window opens when the editor starts, unless Show at startup is off.
 
 ## 0.6.0
 
