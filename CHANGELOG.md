@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 - The editor signs in with your Toaba login; generating game data code needs it.
 - Tools → Toaba → Open Window picks the app and the game data bookmark, and generates its code.
