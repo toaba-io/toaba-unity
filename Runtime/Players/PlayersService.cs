@@ -107,11 +107,7 @@ namespace Toaba
             var restored = session;
             var failure = await BrowserReturnAsync();
             if (restored != null && session == restored)
-            {
-                async Task Waited() => await api.WaitAsync(TimeSpan.FromSeconds(3), CancellationToken.None);
-
-                await Task.WhenAny(RefreshInBackground(restored), Waited());
-            }
+                await api.WaitAtMostAsync(RefreshInBackground(restored), TimeSpan.FromSeconds(3));
             return failure;
         }
 

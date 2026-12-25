@@ -21,11 +21,12 @@ namespace Toaba
         /// <param name="stored">Where the file with a SHA-256 is.</param>
         /// <param name="schema">What generated code registered, or null.</param>
         /// <param name="log">Where warnings about reads go.</param>
+        /// <param name="live">What live campaigns change. Values of instances the deploy doesn't have are skipped.</param>
         public static async Task<GameDataSnapshot> ReadAsync(
-            GameDataRecord record, Func<string, string> stored, GameDataRegistration schema, Action<string> log)
+            GameDataRecord record, Func<string, string> stored, GameDataRegistration schema, Action<string> log, LiveValues live)
         {
             var manifest = record.Manifest ??= GameDataManifest.Read(File.ReadAllText(stored(record.ManifestFile.Sha256)));
-            var deploy = new GameDataDeploy(schema, log);
+            var deploy = new GameDataDeploy(schema, log, live);
             var interning = new Interning();
             foreach (var template in manifest.Templates)
             {
@@ -149,6 +150,7 @@ namespace Toaba
             readonly GameDataDeploy deploy;
             readonly Interning interning;
             readonly List<Scratch> scratch = new List<Scratch>(); // one per nesting depth
+            int depth; // of the next row
 
             public PartReader(JsonReader reader, long template, int part, GameDataDeploy deploy, Interning interning)
             {
@@ -209,7 +211,7 @@ namespace Toaba
                 while (Next() != JsonToken.EndArray)
                 {
                     Expect(reader.TokenType, JsonToken.StartObject);
-                    rows.Add(Row(null, null, 0, true));
+                    rows.Add(Row(null, null, true));
                     if (++read % RowsBetweenPauses == 0)
                         await Threads.Pause();
                 }
@@ -218,15 +220,15 @@ namespace Toaba
             public GameDataRow Record()
             {
                 Expect(Next(), JsonToken.StartObject);
-                return Row(null, null, 0, false);
+                return Row(null, null, false);
             }
 
             // An instance's or a record's row when instance is null, otherwise a component's.
-            GameDataRow Row(GameDataRow instance, string path, int depth, bool numbered)
+            GameDataRow Row(GameDataRow instance, string path, bool numbered)
             {
                 if (scratch.Count == depth)
                     scratch.Add(new Scratch());
-                var values = scratch[depth];
+                var values = scratch[depth++];
                 values.Count = 0;
                 var row = new GameDataRow(template, deploy, instance, path);
                 long? number = null;
@@ -236,20 +238,34 @@ namespace Toaba
                     Next();
                     if (numbered && id == "id")
                         number = Integer();
-                    else if (Value(instance ?? row, path, id, depth) is { } value)
+                    else if (Value(instance ?? row, path, id) is { } value)
                         values.Add(id, value);
                 }
                 if (numbered && number == null)
                     throw GameDataManifest.Unreadable();
+                if (numbered)
+                    foreach (var changed in deploy.Live.ByInstance[number.Value])
+                        values.Set(changed.Parameter, Changed(changed, row));
                 values.Sort();
                 var held = new object[values.Count];
                 Array.Copy(values.Values, held, values.Count);
                 row.Fill(number ?? 0, interning.Set(values.Ids, values.Count), held);
+                depth--;
                 return row;
             }
 
+            object Changed(LiveValue changed, GameDataRow row)
+            {
+                if (changed.Value == null)
+                    return null;
+                using var value = changed.Value.CreateReader();
+                var part = new PartReader(value, template, this.part, deploy, interning);
+                part.Next();
+                return part.Value(row, null, changed.Parameter);
+            }
+
             // A component's path is its parameter ID, after its parent component's path.
-            object Value(GameDataRow instance, string parent, string id, int depth)
+            object Value(GameDataRow instance, string parent, string id)
             {
                 switch (reader.TokenType)
                 {
@@ -263,11 +279,11 @@ namespace Toaba
                     case JsonToken.Null:
                         return null;
                     case JsonToken.StartObject:
-                        return Row(instance, parent == null ? id : interning.ComponentPath(parent, id), depth + 1, false);
+                        return Row(instance, parent == null ? id : interning.ComponentPath(parent, id), false);
                     case JsonToken.StartArray:
                         var items = new List<object>();
                         while (Next() != JsonToken.EndArray)
-                            items.Add(Value(instance, parent, id, depth));
+                            items.Add(Value(instance, parent, id));
                         return items.ToArray();
                     default:
                         throw GameDataManifest.Unreadable();
@@ -303,6 +319,19 @@ namespace Toaba
                 }
                 Ids[Count] = id;
                 Values[Count++] = value;
+            }
+
+            /// <summary>Replaces the value under the ID, or removes it with null.</summary>
+            public void Set(string id, object value)
+            {
+                var index = Array.IndexOf(Ids, id, 0, Count);
+                if (index >= 0)
+                {
+                    Count--;
+                    (Ids[index], Values[index]) = (Ids[Count], Values[Count]);
+                }
+                if (value != null)
+                    Add(id, value);
             }
 
             public void Sort()

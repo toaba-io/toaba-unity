@@ -33,11 +33,12 @@ namespace Toaba.Tests
         /// read through the static services.
         /// </summary>
         public ToabaClient Launch(
-            MemoryStore store, List<TimeSpan> waits = null, string gameVersion = "1.4.0", Action<string> log = null, AppLifecycle lifecycle = null)
+            MemoryStore store, List<TimeSpan> waits = null, string gameVersion = "1.4.0", Action<string> log = null, AppLifecycle lifecycle = null,
+            ApiClient api = null)
         {
-            var api = Api(waits);
+            api ??= Api(waits);
             var client = new ToabaClient("app_1", api, store);
-            client.GameData = new GameDataService("app_1", api, client.Players, Folder, gameVersion, log ?? (_ => { }), _ => null, lifecycle);
+            client.GameData = new GameDataService("app_1", api, client.Players, client.Clock, Folder, gameVersion, log ?? (_ => { }), _ => null, lifecycle);
             ToabaClient.Shared = client;
             return client;
         }
@@ -96,6 +97,16 @@ namespace Toaba.Tests
         /// <summary>Hashes the files route no longer finds.</summary>
         public HashSet<string> Gone { get; } = new HashSet<string>();
 
+        /// <summary>What live campaigns change, by player.</summary>
+        public Dictionary<string, (string Version, string ExpireTime, (long Instance, string Parameter, object Value)[] Overrides)> Live { get; } =
+            new Dictionary<string, (string, string, (long, string, object)[])>();
+
+        /// <summary>Whether requests for what's live answer 503.</summary>
+        public bool LiveFails;
+
+        /// <summary>When set, what's live is answered once this completes, and other requests meanwhile.</summary>
+        public TaskCompletionSource<bool> LiveDeferred;
+
         /// <summary>Answers calls to functions.</summary>
         public Func<TestServer.Request, TestServer.Response> Functions =
             _ => TestServer.Response.Text(404, "{\"error\":\"function_not_found\"}");
@@ -121,6 +132,10 @@ namespace Toaba.Tests
         /// <summary>An instance: its number and its values by parameter ID.</summary>
         public static Dictionary<string, object> Instance(long id, params (string Id, object Value)[] values) =>
             Values(values.Prepend(("id", (object)id)).ToArray());
+
+        /// <summary>An instance of template 2 with its required values.</summary>
+        public static Dictionary<string, object> Hero(long id, string key, params (string Id, object Value)[] values) =>
+            Instance(id, values.Prepend(("z9x8c7v6", Values(("b5n4m3q2", 1)))).Prepend(("k3x9ab2f", key)).ToArray());
 
         /// <summary>Points the target's bookmark at a new deploy of the parts given, and returns its manifest's hash.</summary>
         public string Deploy(string change, params (long Template, int Part, Dictionary<string, object>[] Instances)[] parts)
@@ -159,6 +174,25 @@ namespace Toaba.Tests
 
         public TestServer.Request[] StateRequests() =>
             Server.Requests.Where(request => request.Path.StartsWith(StatePath)).ToArray();
+
+        public TestServer.Request[] LiveRequests() =>
+            Server.Requests.Where(request => request.Path == LiveValues.Path).ToArray();
+
+        TestServer.Response LiveNow()
+        {
+            var (version, expireTime, overrides) = Live.TryGetValue(PlayerId, out var live) ? live : ("none", null, null);
+            var answer = LiveFails ? TestServer.Response.Text(503, "{\"error\":\"service_unavailable\"}") : TestServer.Response.Text(200, Json.Serialize(new
+            {
+                Data = new
+                {
+                    Overrides = overrides?.Select(value => new { value.Instance, value.Parameter, value.Value }),
+                    Version = version,
+                    ExpireTime = expireTime,
+                },
+            }));
+            answer.After = LiveDeferred?.Task;
+            return answer;
+        }
 
         string AccessToken(string player, string channel)
         {
@@ -222,6 +256,8 @@ namespace Toaba.Tests
                     },
                 }));
             }
+            if (path == LiveValues.Path)
+                return LiveNow();
             if (path.StartsWith("/v1/functions/"))
                 return Functions(request);
             if (path == StatePath)

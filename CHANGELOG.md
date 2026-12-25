@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- Game data reads have the values that live campaigns change for the signed-in player.
+- A campaign's start or end arrives as a game data update: `GameData.HasUpdate`, `UpdateDownloaded` and `ApplyAsync`.
+- `GameData.LoadAsync` waits up to 3 seconds for what's live. Sign the player in before it.
+- `GameData.UpdateAsync` also gets what's live, and `RequireSameGameData` refuses a call when it changed.
+
 ## 0.7.0
 
 - The editor signs in with your Toaba login; generating game data code needs it.

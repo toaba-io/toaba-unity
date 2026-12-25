@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -242,6 +243,14 @@ namespace Toaba.Http
         }
 
         public Awaitable WaitAsync(TimeSpan duration, CancellationToken cancellation) => wait(duration, cancellation);
+
+        /// <summary>Waits for the task, but no longer than <paramref name="longest"/>. The task goes on, and its failure isn't thrown.</summary>
+        public async Task WaitAtMostAsync(Task task, TimeSpan longest)
+        {
+            async Task Waited() => await wait(longest, CancellationToken.None);
+
+            await Task.WhenAny(task, Waited());
+        }
 
         public string Url(string path) => baseUrl + path;
 

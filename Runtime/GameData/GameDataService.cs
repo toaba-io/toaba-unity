@@ -11,6 +11,9 @@ namespace Toaba
     internal sealed class GameDataService
     {
         const string Key = "game_data";
+        const double SpreadSeconds = 60;
+        static readonly TimeSpan StartWait = TimeSpan.FromSeconds(3);
+        static readonly TimeSpan PublishDelay = TimeSpan.FromSeconds(1);
 
         internal static string ChannelPath(string appId, string channel) =>
             $"/v1/game_data/apps/{Uri.EscapeDataString(appId)}/channels/{Uri.EscapeDataString(channel)}";
@@ -28,8 +31,15 @@ namespace Toaba
         readonly bool development;
         readonly SharedTask loading;
         readonly SharedTask checking;
+        readonly SharedTask asking;
+        readonly ClockService clock;
+        readonly System.Random random = new System.Random();
         GameDataRecord pending; // a complete download
         volatile GameDataSnapshot snapshot;
+        LiveValues live = LiveValues.None; // the last answer
+        Task atStart = Task.CompletedTask; // the first load's wait for what's live
+        double? askAt; // in ApiClient.Realtime seconds
+        string answeredVersion; // of live values a function had and the game doesn't
 
         public string Channel => snapshot?.Channel;
 
@@ -37,7 +47,9 @@ namespace Toaba
 
         public bool IsLoaded => snapshot != null;
 
-        public bool HasUpdate => pending != null;
+        public bool HasUpdate => pending != null || LiveChanged;
+
+        bool LiveChanged => snapshot is { } inUse && !live.Same(inUse.Deploy.Live);
 
         public event Action UpdateDownloaded;
 
@@ -50,6 +62,7 @@ namespace Toaba
             string appId,
             ApiClient api,
             PlayersService players,
+            ClockService clock,
             string folder = null,
             string gameVersion = null,
             Action<string> log = null,
@@ -60,6 +73,7 @@ namespace Toaba
             this.appId = appId;
             this.api = api;
             this.players = players;
+            this.clock = clock;
             store = new HashStore(
                 folder ?? Path.Combine(Application.persistentDataPath, "Toaba", "GameData", appId),
                 freeSpace ?? Disk.FreeSpace);
@@ -69,17 +83,28 @@ namespace Toaba
             development = Debug.isDebugBuild;
             loading = new SharedTask(LoadOnceAsync, keepSuccess: true);
             checking = new SharedTask(CheckOnceAsync);
+            asking = new SharedTask(AskOnceAsync);
             players.SessionChanged += () =>
             {
-                if (IsLoaded && players.Channel != (pending?.Channel ?? snapshot.Channel))
+                if (!IsLoaded)
+                    return;
+                var moved = players.Channel != (pending?.Channel ?? snapshot.Channel);
+                if (moved)
                     CheckInBackground();
+                if (moved || players.PlayerId != live.Player)
+                    AskInBackground();
             };
             if (lifecycle != null)
+            {
+                lifecycle.Updated += Poll;
                 lifecycle.Resumed += () =>
                 {
-                    if (IsLoaded)
-                        CheckInBackground();
+                    if (!IsLoaded)
+                        return;
+                    CheckInBackground();
+                    AskInBackground();
                 };
+            }
         }
 
         /// <summary>
@@ -87,39 +112,113 @@ namespace Toaba
         /// earlier launch, then checks for a newer deploy in the background. With no game data on
         /// the device, it waits for the whole deploy the player's channel serves. After a move to
         /// another channel it waits for that channel's deploy, and loads the data on the device when
-        /// the download fails. It waits for <see cref="Players.ReadyAsync"/> first.
+        /// the download fails. It waits for <see cref="Players.ReadyAsync"/> first, then up to 3
+        /// seconds for what live campaigns change for the signed-in player.
         /// </summary>
         public async Awaitable LoadAsync(CancellationToken cancellation = default) => await loading.RunAsync(cancellation);
 
         /// <summary>
-        /// Moves to the deploy downloaded in the background, if there is one, and returns whether
-        /// it did. Call it at a moment the game chooses, such as between matches.
+        /// Moves to the deploy downloaded in the background and to what live campaigns change now, if
+        /// either is new, and returns whether it did. Call it at a moment the game chooses, such as
+        /// between matches.
         /// </summary>
         public async Awaitable<bool> ApplyAsync(CancellationToken cancellation = default)
         {
             EnsureLoaded();
             var applied = await ApplyPendingAsync(cancellation);
             if (applied)
-                LogLoaded();
+                Moved();
             return applied;
         }
 
         /// <summary>
-        /// Checks for another deploy, downloads it or waits for the download under way, and moves
-        /// to it. Returns whether it moved. Call it when a function answers game_data_changed.
+        /// Checks for another deploy and for what live campaigns change, downloads the deploy or waits
+        /// for the download under way, and moves to them. Returns whether it moved. Call it when a
+        /// function answers game_data_changed.
         /// </summary>
         public async Awaitable<bool> UpdateAsync(CancellationToken cancellation = default)
         {
             EnsureLoaded();
-            await CheckAsync(cancellation);
+            await Task.WhenAll(CheckAsync(cancellation), AskAsync(cancellation));
+            if (answeredVersion != null)
+            {
+                // Functions get a published campaign up to a second after the game can.
+                answeredVersion = null;
+                await api.WaitAsync(PublishDelay, cancellation);
+            }
             return await ApplyAsync(cancellation);
         }
 
-        /// <summary>A function read the deploy with this hash. A deploy the game holds neither in use nor pending starts a check.</summary>
-        internal void Answered(string sha256)
+        /// <summary>The version of the live values the game shows the player; null when they aren't known.</summary>
+        internal string LiveVersion(string player)
         {
-            if (IsLoaded && sha256 != null && sha256 != snapshot.ManifestSha256 && sha256 != pending?.ManifestFile.Sha256)
+            if (!IsLoaded)
+                return null;
+            var shown = LiveChanged ? snapshot.Deploy.Live : live;
+            return shown.Player == player ? shown.Version : null;
+        }
+
+        /// <summary>
+        /// A function read the deploy with this hash and live values of this version. A deploy the game
+        /// holds neither in use nor pending starts a check, and another version asks again soon.
+        /// </summary>
+        internal void Answered(string sha256, string liveVersion)
+        {
+            if (!IsLoaded)
+                return;
+            if (sha256 != null && sha256 != snapshot.ManifestSha256 && sha256 != pending?.ManifestFile.Sha256)
                 CheckInBackground();
+            if (liveVersion == null)
+                return;
+            answeredVersion = liveVersion == live.Version ? null : liveVersion;
+            if (answeredVersion != null)
+                AskSoon();
+        }
+
+        internal void Poll()
+        {
+            if (!IsLoaded || asking.Running)
+                return;
+            if (live.ExpireTime is { } change && clock.TryGetUtcNow(out var now) && now >= change)
+                AskSoon();
+            if (api.Realtime >= askAt)
+                AskInBackground();
+        }
+
+        // At a random moment, so games don't all ask at once when a campaign starts.
+        void AskSoon() => askAt ??= api.Realtime + random.NextDouble() * SpreadSeconds;
+
+        async Task AskOnceAsync()
+        {
+            askAt = null;
+            var asked = (players.PlayerId, players.Channel);
+            LiveValues answer = null;
+            try
+            {
+                answer = asked.PlayerId == null
+                    ? LiveValues.None
+                    : (await players.SendAuthorizedAsync("GET", LiveValues.Path, null, CancellationToken.None)).Data<LiveValues>();
+            }
+            catch (ToabaException) when (asked != (players.PlayerId, players.Channel))
+            {
+            }
+            catch (ToabaException)
+            {
+                AskSoon();
+                throw;
+            }
+            if (asked != (players.PlayerId, players.Channel))
+            {
+                await AskOnceAsync();
+                return;
+            }
+            var changed = !answer.Same(live);
+            answer.Player = asked.PlayerId;
+            live = answer;
+            if (answeredVersion == answer.Version)
+                (answeredVersion, askAt) = (null, null);
+            if (changed && HasUpdate)
+                Events.Raise(UpdateDownloaded);
         }
 
         /// <summary>
@@ -128,11 +227,16 @@ namespace Toaba
         /// </summary>
         internal Task CheckAsync(CancellationToken cancellation = default) => checking.RunAsync(cancellation);
 
+        /// <summary>Asks for what live campaigns change for the player.</summary>
+        internal Task AskAsync(CancellationToken cancellation = default) => asking.RunAsync(cancellation);
+
         async Task LoadOnceAsync()
         {
             var opened = await store.OpenAsync<GameDataRecord>(Key);
             var (inUse, pendingRecord) = (Valid(opened.Current), Valid(opened.Pending));
             await players.StartedUp;
+            if (players.IsSignedIn)
+                atStart = api.WaitAtMostAsync(QuietlyAsync(() => AskAsync()), StartWait);
             if ((pendingRecord ?? inUse)?.Channel is { } deviceChannel && deviceChannel != players.Channel)
                 await QuietlyAsync(() => CheckAsync());
             var fromDevice = !IsLoaded && await LoadFromDeviceAsync(pendingRecord, inUse);
@@ -140,7 +244,9 @@ namespace Toaba
                 await DownloadFirstAsync();
             if (fromDevice || players.Channel != Channel)
                 CheckInBackground();
-            LogLoaded();
+            if (players.PlayerId != live.Player && askAt == null)
+                AskInBackground();
+            Moved();
         }
 
         async Task<bool> LoadFromDeviceAsync(GameDataRecord pendingRecord, GameDataRecord inUse)
@@ -176,8 +282,11 @@ namespace Toaba
                 throw GameDataManifest.Unreadable();
         }
 
-        void LogLoaded()
+        void Moved()
         {
+            // An answer that came during the read.
+            if (LiveChanged)
+                Events.Raise(UpdateDownloaded);
             if (development)
                 Debug.Log($"Game data loaded from channel {Channel} (bookmark {Bookmark}).");
         }
@@ -186,11 +295,11 @@ namespace Toaba
 
         Task<bool> ApplyPendingAsync(CancellationToken cancellation) => store.InTurn(async () =>
         {
-            if (pending == null)
+            if (!HasUpdate)
                 return false;
             try
             {
-                await UseAsync(pending);
+                await UseAsync(pending ?? snapshot.Record);
             }
             catch (Exception)
             {
@@ -205,7 +314,8 @@ namespace Toaba
         async Task UseAsync(GameDataRecord record)
         {
             var read = await ReadAsync(record);
-            await store.SwitchAsync(Key, record.Hashes(), record);
+            if (record != snapshot?.Record)
+                await store.SwitchAsync(Key, record.Hashes(), record);
             snapshot = read;
         }
 
@@ -213,11 +323,13 @@ namespace Toaba
         // deleted, so the next download fetches them again.
         async Task<GameDataSnapshot> ReadAsync(GameDataRecord record)
         {
+            await atStart;
             var schema = GameDataSchema.Registered;
+            var values = live;
             GameDataSnapshot read;
             try
             {
-                read = await Threads.RunAsync(() => GameDataReader.ReadAsync(record, store.Stored, schema, log));
+                read = await Threads.RunAsync(() => GameDataReader.ReadAsync(record, store.Stored, schema, log, values));
             }
             catch (Exception error) when (Recoverable(error))
             {
@@ -331,6 +443,8 @@ namespace Toaba
         }
 
         void CheckInBackground() => SharedTask.RunInBackground(() => CheckAsync());
+
+        void AskInBackground() => SharedTask.RunInBackground(() => AskAsync());
 
         void EnsureLoaded()
         {

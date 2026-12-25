@@ -16,10 +16,15 @@ namespace Toaba
         readonly Action<string> log;
         readonly ConcurrentDictionary<(long, string, string), bool> logged = new ConcurrentDictionary<(long, string, string), bool>();
 
+        /// <summary>The values set over the deploy's as it is read.</summary>
+        public LiveValues Live { get; }
+
         /// <param name="schema">What generated code registered, or null.</param>
         /// <param name="log">Where warnings about reads go.</param>
-        public GameDataDeploy(GameDataRegistration schema, Action<string> log)
+        /// <param name="live">What live campaigns change.</param>
+        public GameDataDeploy(GameDataRegistration schema, Action<string> log, LiveValues live)
         {
+            Live = live;
             foreach (var type in schema?.Types ?? Array.Empty<GameDataType>())
                 if (type.NewTable() is { } table)
                     byTemplate[type.Template] = byType[type.Type] = table;

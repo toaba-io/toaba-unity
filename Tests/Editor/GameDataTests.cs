@@ -73,9 +73,6 @@ namespace Toaba.Tests
         static (long Template, int Part, Dictionary<string, object>[] Instances) Part(
             long template, int part, params Dictionary<string, object>[] instances) => (template, part, instances);
 
-        static Dictionary<string, object> Hero(long id, string key, params (string Id, object Value)[] values) =>
-            Instance(id, values.Prepend(("z9x8c7v6", Stats(1))).Prepend(("k3x9ab2f", key)).ToArray());
-
         static Dictionary<string, object> Stats(int hp) => new Dictionary<string, object> { ["b5n4m3q2"] = hp };
 
         static IEnumerable<string> Keys() => GameData.All<Hero>().Select(hero => hero.Key);
@@ -574,7 +571,7 @@ namespace Toaba.Tests
                  ""z9x8c7v6"":{""b5n4m3q2"":40},""l0"":[{""b5n4m3q2"":1},{""b5n4m3q2"":""two""}]},
                 {""id"":16,""k3x9ab2f"":7,""z9x8c7v6"":{""b5n4m3q2"":""forty""}}],""part"":0,""template"":12}";
             var rows = new List<GameDataRow>();
-            await GameDataReader.ReadPartAsync(new StringReader(part), 12, 0, new GameDataDeploy(null, warnings.Add), rows, new GameDataReader.Interning());
+            await GameDataReader.ReadPartAsync(new StringReader(part), 12, 0, new GameDataDeploy(null, warnings.Add, LiveValues.None), rows, new GameDataReader.Interning());
             var axe = rows[0];
 
             Assert.That(axe.Number, Is.EqualTo(15));

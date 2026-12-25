@@ -16,6 +16,7 @@ namespace Toaba
         const double AskingSeconds = 120;
         const long KeptSeconds = 23 * 60 * 60;
         const string GameDataHeader = "X-Toaba-Game-Data";
+        const string LiveHeader = "X-Toaba-LiveOps";
         const string StateHeader = "X-Toaba-State-Revision";
         const string ChangedHeader = "X-Toaba-State-Changed";
         const string KeyHeader = "Idempotency-Key";
@@ -202,6 +203,8 @@ namespace Toaba
             var headers = new Dictionary<string, string> { [KeyHeader] = call.Key };
             if (data?.Current?.ManifestSha256 is { } loaded)
                 headers[GameDataHeader] = loaded;
+            if (data?.LiveVersion(player) is { } version)
+                headers[LiveHeader] = version;
             var path = "/v1/functions/" + call.Name.TrimStart('/');
             var body = call.Body == null ? null : new JRaw(call.Body);
             var start = api.Realtime;
@@ -216,7 +219,7 @@ namespace Toaba
                     Headers = headers,
                     Answered = header =>
                     {
-                        data?.Answered(header(GameDataHeader));
+                        data?.Answered(header(GameDataHeader), header(LiveHeader));
                         revision = header(StateHeader);
                         changed = header(ChangedHeader);
                     },

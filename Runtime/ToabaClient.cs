@@ -44,7 +44,7 @@ namespace Toaba
         /// <summary>Created on first use, for the player's channel.</summary>
         internal GameDataService GameData
         {
-            get => gameData ??= new GameDataService(AppId, api, Players, lifecycle: lifecycle);
+            get => gameData ??= new GameDataService(AppId, api, Players, Clock, lifecycle: lifecycle);
             set => gameData = value;
         }
 

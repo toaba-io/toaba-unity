@@ -7,11 +7,12 @@ namespace Toaba
 {
     /// <summary>
     /// The game data the player's channel serves, kept on the device, read as the classes generated
-    /// from its templates. A player is in channel main unless the studio moves them, and so is a
-    /// signed-out player; a sign-in, sign-out or dashboard move can change the channel while the
-    /// game runs. The game reads one deploy at a time. Until <see cref="LoadAsync"/> completes, the
-    /// reads throw a <see cref="ToabaException"/> with the code <c>game_data_not_loaded</c>, and
-    /// <c>TryGet</c> and <c>TryFind</c> return false. Once loaded, the reads can be called from any thread.
+    /// from its templates, with the values live campaigns change for the player. A player is in channel
+    /// main unless the studio moves them, and so is a signed-out player; a sign-in, sign-out or
+    /// dashboard move can change the channel while the game runs. The game reads one deploy at a time.
+    /// Until <see cref="LoadAsync"/> completes, the reads throw a <see cref="ToabaException"/> with the
+    /// code <c>game_data_not_loaded</c>, and <c>TryGet</c> and <c>TryFind</c> return false. Once
+    /// loaded, the reads can be called from any thread.
     /// </summary>
     public static class GameData
     {
@@ -34,10 +35,13 @@ namespace Toaba
         /// <summary>Whether <see cref="LoadAsync"/> has completed, so the reads below can be used.</summary>
         public static bool IsLoaded => Service.IsLoaded;
 
-        /// <summary>Whether another deploy is downloaded and waits for <see cref="ApplyAsync"/> or the next launch.</summary>
+        /// <summary>
+        /// Whether another deploy, or a change in what live campaigns change, waits for
+        /// <see cref="ApplyAsync"/> or the next launch.
+        /// </summary>
         public static bool HasUpdate => Service.HasUpdate;
 
-        /// <summary>Raised when another deploy is downloaded and waits for <see cref="ApplyAsync"/> or the next launch.</summary>
+        /// <summary>Raised when <see cref="HasUpdate"/> becomes true, or another update replaces the one waiting.</summary>
         public static event Action UpdateDownloaded
         {
             add => Service.UpdateDownloaded += value;

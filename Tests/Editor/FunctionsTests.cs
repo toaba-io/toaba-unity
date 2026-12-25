@@ -43,7 +43,7 @@ namespace Toaba.Tests
 
         // Deploys hero 1 with the key.
         string DeployHero(string change, string key) => backend.Deploy(change,
-            (2, 0, new[] { Instance(1, ("k3x9ab2f", key), ("z9x8c7v6", new Dictionary<string, object> { ["b5n4m3q2"] = 1 })) }));
+            (2, 0, new[] { Hero(1, key) }));
 
         sealed class Weapon
         {
@@ -55,11 +55,7 @@ namespace Toaba.Tests
 
         string[] SentKeys() => FunctionCalls().Select(request => request.Headers["Idempotency-Key"]).ToArray();
 
-        async Task Sent(int count)
-        {
-            while (FunctionCalls().Length < count)
-                await Task.Yield();
-        }
+        Task Sent(int count) => Expect.Until(() => FunctionCalls().Length >= count);
 
         FunctionsService Service(Func<TimeSpan, CancellationToken, Awaitable> wait, Func<double> realtime = null) =>
             new FunctionsService(new ApiClient("pk_test", backend.Server.Url, wait, realtime), players, new SavedValues(store), () => gameData, () => null, warnings.Add);
@@ -72,6 +68,7 @@ namespace Toaba.Tests
             var loaded = DeployHero("change_1", "Aria");
             await players.SignInAnonymouslyAsync();
             await gameData.LoadAsync();
+            waits.Clear();
             var answers = new Queue<TestServer.Response>(new[]
             {
                 TestServer.Response.Drop(),
