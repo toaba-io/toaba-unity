@@ -6,6 +6,7 @@
 - A campaign's start or end arrives as a game data update: `GameData.HasUpdate`, `UpdateDownloaded` and `ApplyAsync`.
 - `GameData.LoadAsync` waits up to 3 seconds for what's live. Sign the player in before it.
 - `GameData.UpdateAsync` also gets what's live, and `RequireSameGameData` refuses a call when it changed.
+- New functions projects use `Toaba.Functions` 0.5.1.
 
 ## 0.7.0
 
