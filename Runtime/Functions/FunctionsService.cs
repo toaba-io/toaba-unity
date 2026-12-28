@@ -219,9 +219,9 @@ namespace Toaba
                     Headers = headers,
                     Answered = header =>
                     {
-                        data?.Answered(header(GameDataHeader), header(LiveHeader));
                         revision = header(StateHeader);
                         changed = header(ChangedHeader);
+                        data?.Answered(header(GameDataHeader), header(LiveHeader), changed);
                     },
                 };
                 try

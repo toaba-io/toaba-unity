@@ -11,6 +11,7 @@ namespace Toaba
     internal sealed class GameDataService
     {
         const string Key = "game_data";
+        const string UnknownVersion = "unknown"; // on an answer stored from an earlier run
         const double SpreadSeconds = 60;
         static readonly TimeSpan StartWait = TimeSpan.FromSeconds(3);
         static readonly TimeSpan PublishDelay = TimeSpan.FromSeconds(1);
@@ -159,10 +160,12 @@ namespace Toaba
         }
 
         /// <summary>
-        /// A function read the deploy with this hash and live values of this version. A deploy the game
-        /// holds neither in use nor pending starts a check, and another version asks again soon.
+        /// A function read the deploy with this hash and live values of this version, and changed these
+        /// lists of the player's state. A deploy the game holds neither in use nor pending starts a
+        /// check. Another version asks again soon, or at once when items or counters changed, which
+        /// segments depend on, or may have.
         /// </summary>
-        internal void Answered(string sha256, string liveVersion)
+        internal void Answered(string sha256, string liveVersion, string changedState)
         {
             if (!IsLoaded)
                 return;
@@ -170,8 +173,17 @@ namespace Toaba
                 CheckInBackground();
             if (liveVersion == null)
                 return;
+            if (liveVersion == UnknownVersion)
+            {
+                askAt = api.Realtime;
+                return;
+            }
             answeredVersion = liveVersion == live.Version ? null : liveVersion;
-            if (answeredVersion != null)
+            var moved = StateService.Named(changedState)?.Any(list => list is StateService.Items or StateService.Counters) == true;
+            // The answer to a request under way may be from before the change.
+            if (moved && (answeredVersion != null || asking.Running))
+                askAt = api.Realtime;
+            else if (answeredVersion != null)
                 AskSoon();
         }
 

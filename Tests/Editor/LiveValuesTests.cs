@@ -300,6 +300,86 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task A_call_that_changes_the_players_items_or_counters_makes_the_game_ask_at_once()
+        {
+            Live("v1", (1, Attack, 99));
+            await LoadedAsync();
+            Answers("v1", "items");
+            await Functions.CallAsync("buy");
+            Pass(TimeSpan.Zero);
+            Assert.That(backend.LiveRequests(), Has.Length.EqualTo(1));
+
+            Live("v2", (1, Attack, 50));
+            Answers("v2", "counters, records");
+            await Functions.CallAsync("buy");
+            Pass(TimeSpan.Zero);
+            await Expect.Until(() => GameData.HasUpdate);
+
+            await GameData.ApplyAsync();
+            Assert.That((AttackOf(1), backend.LiveRequests().Length), Is.EqualTo((50, 2)));
+        }
+
+        [Test]
+        public async Task A_request_made_before_the_players_change_is_followed_by_another()
+        {
+            Live("v1", (1, Attack, 99));
+            await LoadedAsync();
+            backend.LiveDeferred = new TaskCompletionSource<bool>();
+            foreground.Resume();
+            await Expect.Until(() => backend.LiveRequests().Length == 2);
+
+            Answers("v2", "items");
+            await Functions.CallAsync("buy");
+            backend.LiveDeferred.SetResult(true);
+            await gameData.AskAsync();
+            Assert.That(GameData.HasUpdate, Is.False);
+
+            Live("v2", (1, Attack, 50));
+            Pass(TimeSpan.Zero);
+            await Expect.Until(() => GameData.HasUpdate);
+            Assert.That(backend.LiveRequests(), Has.Length.EqualTo(3));
+        }
+
+        [Test]
+        public async Task A_stored_answer_makes_the_game_ask_at_once()
+        {
+            Live("v1", (1, Attack, 99));
+            await LoadedAsync();
+            Live("v2", (1, Attack, 50));
+            Answers("unknown");
+
+            await Functions.CallAsync("buy");
+            Pass(TimeSpan.Zero);
+            await Expect.Until(() => GameData.HasUpdate);
+            Pass(TimeSpan.Zero);
+            Assert.That(backend.LiveRequests(), Has.Length.EqualTo(2));
+        }
+
+        [Test]
+        public async Task A_change_undone_while_the_game_asks_leaves_no_update()
+        {
+            Live("v1", (1, Attack, 99));
+            await LoadedAsync();
+            backend.LiveDeferred = new TaskCompletionSource<bool>();
+            Live("v2", (1, Attack, 50));
+            Answers("v2", "items");
+            await Functions.CallAsync("buy");
+            Pass(TimeSpan.Zero);
+            await Expect.Until(() => backend.LiveRequests().Length == 2);
+
+            Live("v1", (1, Attack, 99));
+            Answers("v1", "items");
+            await Functions.CallAsync("buy");
+            backend.LiveDeferred.SetResult(true);
+            await gameData.AskAsync();
+            Assert.That(GameData.HasUpdate, Is.True);
+
+            Pass(TimeSpan.Zero);
+            await Expect.Until(() => !GameData.HasUpdate);
+            Assert.That(backend.LiveRequests(), Has.Length.EqualTo(3));
+        }
+
+        [Test]
         public async Task UpdateAsync_waits_a_second_when_functions_are_behind_the_game()
         {
             Live("v2", (1, Attack, 50));
@@ -319,8 +399,9 @@ namespace Toaba.Tests
             Assert.That((AttackOf(1), waits.Count), Is.EqualTo((40, 0)));
         }
 
-        void Answers(string version) =>
-            backend.Functions = _ => TestServer.Response.Text(200, "{}", ("X-Toaba-LiveOps", version));
+        void Answers(string version, string changedState = "") =>
+            backend.Functions = _ => TestServer.Response.Text(200, "{}",
+                ("X-Toaba-LiveOps", version), ("X-Toaba-State-Changed", changedState));
 
         string[] SentVersions() => backend.Server.Requests
             .Where(request => request.Path == "/v1/functions/buy")

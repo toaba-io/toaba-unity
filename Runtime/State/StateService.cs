@@ -15,8 +15,8 @@ namespace Toaba
     {
         const string Path = "/v1/state/players/me";
         const string PageSize = "1000";
-        const string Items = "items";
-        const string Counters = "counters";
+        internal const string Items = "items";
+        internal const string Counters = "counters";
         const string Records = "records";
         static readonly string[] Lists = { Items, Counters, Records };
 
@@ -85,7 +85,8 @@ namespace Toaba
                 ? CatchUpOrWarnAsync(() => CatchUpAsync(player, parsed, Named(changed)))
                 : Task.CompletedTask;
 
-        static string[] Named(string changed) =>
+        /// <summary>The lists a function says it changed; null when it names none, or one this SDK doesn't know.</summary>
+        internal static string[] Named(string changed) =>
             changed?.Split(',').Select(name => name.Trim()).ToArray() is { } names && names.All(Lists.Contains) ? names : null;
 
         async Task LoadOnceAsync()
