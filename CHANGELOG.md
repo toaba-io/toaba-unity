@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2
+
+- Internal cleanup of how live game data is read. Nothing changes for games.
+
 ## 0.9.1
 
 - The editor finds a .NET SDK installed with mise.
