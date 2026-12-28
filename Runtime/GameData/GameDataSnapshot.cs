@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Toaba
 {
@@ -44,6 +45,21 @@ namespace Toaba
 
         /// <summary>Reads an instance. Instances come in number order.</summary>
         public abstract void Add(GameDataRow row);
+
+        /// <summary>
+        /// Lists the instances only campaigns give the player, in number order, once the live ones are
+        /// added with the rest. It reads those to claim, which weren't.
+        /// </summary>
+        public virtual void Give(IEnumerable<OpenedInstance> live, IEnumerable<OpenedInstance> claimable)
+        {
+        }
+    }
+
+    // An instance that is only in campaigns, and until when the player has it.
+    internal sealed class OpenedInstance
+    {
+        public GameDataRow Row;
+        public DateTimeOffset? EndTime;
     }
 
     // A document table, as a reference to an interface reads it.
@@ -75,19 +91,33 @@ namespace Toaba
         /// <summary>The documents in number order.</summary>
         public IReadOnlyList<T> All { get; private set; }
 
+        /// <summary>The documents campaigns made live, in number order.</summary>
+        public IReadOnlyList<Live<T>> Live { get; private set; } = Array.Empty<Live<T>>();
+
+        /// <summary>The documents the player can still claim from, in number order. <see cref="All"/> has none of them.</summary>
+        public IReadOnlyList<Live<T>> Claimable { get; private set; } = Array.Empty<Live<T>>();
+
         public override void Start(int count)
         {
             documents = new T[count];
             All = Array.AsReadOnly(documents);
         }
 
-        public override void Add(GameDataRow row)
+        public override void Add(GameDataRow row) => documents[count++] = Read(row);
+
+        public override void Give(IEnumerable<OpenedInstance> live, IEnumerable<OpenedInstance> claimable)
+        {
+            Live = Array.AsReadOnly(live.Select(opened => new Live<T>(Search(opened.Row.Number), opened.EndTime)).ToArray());
+            Claimable = Array.AsReadOnly(claimable.Select(opened => new Live<T>(Read(opened.Row), opened.EndTime)).ToArray());
+        }
+
+        T Read(GameDataRow row)
         {
             var document = read(row);
             document.Number = row.Number;
-            documents[count++] = document;
             if (keys != null && row.Value(keyParameter).Text() is { } found)
                 keys.TryAdd(found, document);
+            return document;
         }
 
         IGameDataDocument IGameDataDocuments.Get(long number) => Get(number);
@@ -112,6 +142,9 @@ namespace Toaba
                 else
                     high = middle - 1;
             }
+            for (var i = 0; i < Claimable.Count; i++)
+                if (Claimable[i].Item.Number == number)
+                    return Claimable[i].Item;
             return null;
         }
 

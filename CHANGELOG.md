@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0
+
+- Campaigns can make instances live: `GameData` has them while they're live for the player.
+- `LiveOps.Live<T>()`: the live instances and when each ends.
+- `LiveOps.Claimable<T>()`: the instances that ended and can still be claimed.
+- `ErrorCodes.NotLive`: a function refused an instance that isn't live.
+- New functions projects use `Toaba.Functions` 0.6.0.
+
 ## 0.8.0
 
 - Game data reads have the values that live campaigns change for the signed-in player.

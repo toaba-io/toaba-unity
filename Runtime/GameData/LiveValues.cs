@@ -7,7 +7,7 @@ using UnityEngine.Scripting;
 
 namespace Toaba
 {
-    // The values live campaigns change for a player, as Toaba answers them.
+    // What live campaigns change for a player, as Toaba answers it.
     [Preserve]
     internal sealed class LiveValues
     {
@@ -16,6 +16,13 @@ namespace Toaba
         public static readonly LiveValues None = new LiveValues();
 
         public LiveValue[] Overrides = Array.Empty<LiveValue>();
+
+        /// <summary>The instances campaigns made live.</summary>
+        public GivenInstance[] Instances = Array.Empty<GivenInstance>();
+
+        /// <summary>Those that ended and that the player can still claim from. None is live too.</summary>
+        public GivenInstance[] ClaimableInstances = Array.Empty<GivenInstance>();
+
         public string Version;
 
         /// <summary>When a campaign next starts or ends, or null.</summary>
@@ -30,10 +37,19 @@ namespace Toaba
 
         public ILookup<long, LiveValue> ByInstance => byInstance ??= Overrides.ToLookup(value => value.Instance);
 
-        string Text => text ??= Json.Serialize(Overrides);
+        string Text => text ??= Json.Serialize(new object[] { Overrides, Instances, ClaimableInstances });
 
-        /// <summary>Whether both change the same values, whatever their version.</summary>
+        /// <summary>Whether both change the same things, whatever their version.</summary>
         public bool Same(LiveValues other) => Text == other.Text;
+    }
+
+    // An instance that is only in campaigns, the key that opens it, and until when the player has it.
+    [Preserve]
+    internal sealed class GivenInstance
+    {
+        public long Instance;
+        public string Key;
+        public DateTimeOffset? EndTime;
     }
 
     [Preserve]

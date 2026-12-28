@@ -40,9 +40,10 @@ namespace Toaba
         public int Format;
         public string Change;
         public GameDataTemplate[] Templates;
+        public StoredFile[] Sealed = Array.Empty<StoredFile>();
         public StoredFile Definitions;
 
-        public IEnumerable<StoredFile> Parts() => Templates.SelectMany(template => template.Parts);
+        public IEnumerable<StoredFile> Parts() => Templates.SelectMany(template => template.Parts).Concat(Sealed);
 
         public static GameDataManifest Read(string json)
         {
@@ -57,7 +58,7 @@ namespace Toaba
             }
             RequireFormat(manifest?.Format);
             var valid = manifest.Change != null && (manifest.Definitions?.IsValid() ?? false) && manifest.Templates != null
-                && manifest.Templates.All(template => template?.Parts != null && template.Parts.All(part => part?.IsValid() ?? false));
+                && manifest.Templates.All(template => template?.Parts != null) && manifest.Parts().All(part => part?.IsValid() ?? false);
             return valid ? manifest : throw Unreadable();
         }
 

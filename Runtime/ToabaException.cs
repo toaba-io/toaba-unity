@@ -127,6 +127,12 @@ namespace Toaba
         /// </summary>
         public const string GameDataChanged = "game_data_changed";
 
+        /// <summary>
+        /// The function needs an instance to be live, and its campaign ended. Call
+        /// <see cref="GameData.UpdateAsync"/> and show the player what's live now.
+        /// </summary>
+        public const string NotLive = "not_live";
+
         /// <summary>The player's state was read before <see cref="State.LoadAsync"/> completed.</summary>
         public const string StateNotLoaded = "state_not_loaded";
 

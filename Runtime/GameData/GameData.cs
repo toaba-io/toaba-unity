@@ -7,7 +7,8 @@ namespace Toaba
 {
     /// <summary>
     /// The game data the player's channel serves, kept on the device, read as the classes generated
-    /// from its templates, with the values live campaigns change for the player. A player is in channel
+    /// from its templates, with the values live campaigns change for the player and the instances they
+    /// make live: <see cref="LiveOps"/> lists those with their end times. A player is in channel
     /// main unless the studio moves them, and so is a signed-out player; a sign-in, sign-out or
     /// dashboard move can change the channel while the game runs. The game reads one deploy at a time.
     /// Until <see cref="LoadAsync"/> completes, the reads throw a <see cref="ToabaException"/> with the

@@ -16,7 +16,7 @@ namespace Toaba
         readonly Action<string> log;
         readonly ConcurrentDictionary<(long, string, string), bool> logged = new ConcurrentDictionary<(long, string, string), bool>();
 
-        /// <summary>The values set over the deploy's as it is read.</summary>
+        /// <summary>What live campaigns change, with which the deploy was read.</summary>
         public LiveValues Live { get; }
 
         /// <param name="schema">What generated code registered, or null.</param>

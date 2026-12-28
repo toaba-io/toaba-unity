@@ -101,6 +101,15 @@ namespace Toaba.Tests
         public Dictionary<string, (string Version, string ExpireTime, (long Instance, string Parameter, object Value)[] Overrides)> Live { get; } =
             new Dictionary<string, (string, string, (long, string, object)[])>();
 
+        /// <summary>The instances campaigns made live for every player.</summary>
+        public (long Instance, string Key, string EndTime)[] LiveInstances = Array.Empty<(long, string, string)>();
+
+        /// <summary>Those that ended and that every player can still claim from.</summary>
+        public (long Instance, string Key, string EndTime)[] ClaimableInstances = Array.Empty<(long, string, string)>();
+
+        /// <summary>The next deploys' files of encrypted instances.</summary>
+        public (long Id, string Sealed)[][] SealedParts = Array.Empty<(long, string)[]>();
+
         /// <summary>Whether requests for what's live answer 503.</summary>
         public bool LiveFails;
 
@@ -137,6 +146,17 @@ namespace Toaba.Tests
         public static Dictionary<string, object> Hero(long id, string key, params (string Id, object Value)[] values) =>
             Instance(id, values.Prepend(("z9x8c7v6", Values(("b5n4m3q2", 1)))).Prepend(("k3x9ab2f", key)).ToArray());
 
+        /// <summary>An instance encrypted with its key.</summary>
+        public static string Seal(string key, long template, Dictionary<string, object> instance)
+        {
+            var json = Encoding.UTF8.GetBytes(Json.Serialize(new { Template = template, Instance = instance }));
+            var content = new byte[12 + json.Length + 16];
+            json.CopyTo(content, 12);
+            // Encrypting and decrypting are the same operation.
+            Crypto.OpenAesGcm(content, Convert.FromBase64String(key)).CopyTo(content, 12);
+            return Convert.ToBase64String(content);
+        }
+
         /// <summary>Points the target's bookmark at a new deploy of the parts given, and returns its manifest's hash.</summary>
         public string Deploy(string change, params (long Template, int Part, Dictionary<string, object>[] Instances)[] parts)
         {
@@ -152,11 +172,17 @@ namespace Toaba.Tests
                     return new { part.Part, Count = part.Instances.Length, Sha256 = sha256, SizeBytes = Object(sha256).Length };
                 }).ToArray(),
             }).ToArray();
+            var sealedParts = SealedParts.Select(instances =>
+            {
+                var sha256 = StoreJson(new { Format, Instances = instances.Select(instance => new { instance.Id, instance.Sealed }) });
+                return new { Count = instances.Length, Sha256 = sha256, SizeBytes = Object(sha256).Length };
+            }).ToArray();
             var manifest = StoreJson(new
             {
                 Format,
                 Change = change,
                 Templates = templates,
+                Sealed = sealedParts.Length == 0 ? null : sealedParts,
                 Definitions = new { Sha256 = Definitions, SizeBytes = Object(Definitions).Length },
             });
             bookmarks[Target.Channel] = new
@@ -180,12 +206,16 @@ namespace Toaba.Tests
 
         TestServer.Response LiveNow()
         {
+            static object Given((long Instance, string Key, string EndTime)[] instances) =>
+                instances.Select(given => new { given.Instance, given.Key, given.EndTime });
             var (version, expireTime, overrides) = Live.TryGetValue(PlayerId, out var live) ? live : ("none", null, null);
             var answer = LiveFails ? TestServer.Response.Text(503, "{\"error\":\"service_unavailable\"}") : TestServer.Response.Text(200, Json.Serialize(new
             {
                 Data = new
                 {
                     Overrides = overrides?.Select(value => new { value.Instance, value.Parameter, value.Value }),
+                    Instances = Given(LiveInstances),
+                    ClaimableInstances = Given(ClaimableInstances),
                     Version = version,
                     ExpireTime = expireTime,
                 },
