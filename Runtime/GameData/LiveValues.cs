@@ -39,8 +39,17 @@ namespace Toaba
 
         string Text => text ??= Json.Serialize(new object[] { Overrides, Instances, ClaimableInstances });
 
+        public static LiveValues Read(ApiResponse response, string player)
+        {
+            var live = response.Data<LiveValues>();
+            live.Player = player;
+            return live;
+        }
+
         /// <summary>Whether both change the same things, whatever their version.</summary>
         public bool Same(LiveValues other) => Text == other.Text;
+
+        public bool Expired(DateTimeOffset now) => now >= ExpireTime;
     }
 
     // An instance that is only in campaigns, the key that opens it, and until when the player has it.

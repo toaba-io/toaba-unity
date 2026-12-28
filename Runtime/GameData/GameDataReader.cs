@@ -30,44 +30,49 @@ namespace Toaba
             var deploy = new GameDataDeploy(schema, log, live);
             var interning = new Interning();
             var contents = await SealedInstances.OpenAsync(manifest, stored, live.Instances.Concat(live.ClaimableInstances));
-            var liveNow = Open(live.Instances);
-            var claimable = Open(live.ClaimableInstances);
+            var liveNow = ByTemplate(live.Instances, contents, deploy, interning);
+            var claimable = ByTemplate(live.ClaimableInstances, contents, deploy, interning);
             // The manifest doesn't list a template whose instances are all only in campaigns.
-            var parts = manifest.Templates.SelectMany(template => template.Parts, (template, part) => (template.Id, part))
-                .ToLookup(entry => entry.Id, entry => entry.part);
-            foreach (var template in parts.Select(of => of.Key).Union(liveNow.Select(of => of.Key)).Union(claimable.Select(of => of.Key)))
+            foreach (var template in manifest.Templates.Select(listed => listed.Id).Union(contents.Values.Select(content => content.Template)))
             {
                 if (!(deploy.Table(template) is { } table))
                     continue;
-                var instances = liveNow[template].Select(instance => instance.Row).ToList();
-                foreach (var part in parts[template])
+                var rows = liveNow[template].Select(opened => opened.Row).ToList();
+                foreach (var part in manifest.PartsOf(template))
                 {
                     await Threads.Pause();
                     using var text = new StreamReader(new FileStream(
                         stored(part.Sha256), FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.SequentialScan));
-                    await ReadPartAsync(text, template, part.Part, deploy, instances, interning);
+                    await ReadPartAsync(text, template, part.Part, deploy, rows, interning);
                 }
-                if (!InOrder(instances))
-                    instances.Sort((a, b) => a.Number.CompareTo(b.Number));
-                table.Start(instances.Count);
-                for (var i = 0; i < instances.Count; i++)
-                {
-                    table.Add(instances[i]);
-                    if ((i + 1) % RowsBetweenPauses == 0)
-                        await Threads.Pause();
-                }
+                await FillAsync(table, rows);
                 table.Give(liveNow[template], claimable[template]);
             }
             return deploy.Snapshot(record);
+        }
 
-            // By template.
-            ILookup<long, OpenedInstance> Open(IEnumerable<GivenInstance> given) => given
-                .Where(instance => contents.ContainsKey(instance.Instance))
-                .ToLookup(instance => contents[instance.Instance].Template, instance => new OpenedInstance
+        static ILookup<long, OpenedInstance> ByTemplate(
+            IEnumerable<GivenInstance> given, Dictionary<long, SealedContent> contents, GameDataDeploy deploy, Interning interning) =>
+            given
+                .Join(contents, instance => instance.Instance, content => content.Key,
+                    (instance, content) => (Content: content.Value, instance.EndTime))
+                .ToLookup(opened => opened.Content.Template, opened => new OpenedInstance
                 {
-                    Row = ReadOne(contents[instance.Instance].Template, contents[instance.Instance].Instance, deploy, interning, true),
-                    EndTime = instance.EndTime,
+                    Row = ReadInstance(opened.Content, deploy, interning),
+                    EndTime = opened.EndTime,
                 });
+
+        static async Task FillAsync(GameDataTable table, List<GameDataRow> rows)
+        {
+            if (!InOrder(rows))
+                rows.Sort((a, b) => a.Number.CompareTo(b.Number));
+            table.Start(rows.Count);
+            for (var i = 0; i < rows.Count; i++)
+            {
+                table.Add(rows[i]);
+                if ((i + 1) % RowsBetweenPauses == 0)
+                    await Threads.Pause();
+            }
         }
 
         /// <summary>Adds the instances of a part file to <paramref name="rows"/>.</summary>
@@ -93,13 +98,16 @@ namespace Toaba
         }
 
         /// <summary>A player's record of a template: its values by parameter ID, as an instance's are.</summary>
-        public static GameDataRow ReadRecord(long template, JObject data, Interning interning) =>
-            ReadOne(template, data, null, interning, false);
-
-        static GameDataRow ReadOne(long template, JObject data, GameDataDeploy deploy, Interning interning, bool numbered)
+        public static GameDataRow ReadRecord(long template, JObject data, Interning interning)
         {
             using var reader = data.CreateReader();
-            return new PartReader(reader, template, 0, deploy, interning).Row(numbered);
+            return new PartReader(reader, template, 0, null, interning).Record();
+        }
+
+        static GameDataRow ReadInstance(SealedContent content, GameDataDeploy deploy, Interning interning)
+        {
+            using var reader = content.Instance.CreateReader();
+            return new PartReader(reader, content.Template, 0, deploy, interning).Instance();
         }
 
         static bool InOrder(List<GameDataRow> rows)
@@ -237,14 +245,19 @@ namespace Toaba
                 }
             }
 
-            /// <summary>The one row the reader holds: an instance's when numbered, otherwise a record's.</summary>
-            public GameDataRow Row(bool numbered)
+            public GameDataRow Instance()
             {
                 Expect(Next(), JsonToken.StartObject);
-                return Row(null, null, numbered);
+                return Row(null, null, true);
             }
 
-            // An instance's or a record's row when instance is null, otherwise a component's.
+            public GameDataRow Record()
+            {
+                Expect(Next(), JsonToken.StartObject);
+                return Row(null, null, false);
+            }
+
+            // An instance's row when numbered. Otherwise a record's when instance is null, or a component's.
             GameDataRow Row(GameDataRow instance, string path, bool numbered)
             {
                 if (scratch.Count == depth)
@@ -279,10 +292,10 @@ namespace Toaba
             {
                 if (changed.Value == null)
                     return null;
-                using var value = changed.Value.CreateReader();
-                var part = new PartReader(value, template, this.part, deploy, interning);
-                part.Next();
-                return part.Value(row, null, changed.Parameter);
+                using var json = changed.Value.CreateReader();
+                var parts = new PartReader(json, template, part, deploy, interning);
+                parts.Next();
+                return parts.Value(row, null, changed.Parameter);
             }
 
             // A component's path is its parameter ID, after its parent component's path.

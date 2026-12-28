@@ -25,17 +25,24 @@ namespace Toaba
                 if (opened.Count == keys.Count)
                     break;
                 await Threads.Pause();
-                var bytes = File.ReadAllBytes(stored(file.Sha256));
-                if (Crypto.Hex(Crypto.Sha256(bytes)) != file.Sha256)
-                    throw GameDataManifest.Unreadable();
-                var part = Read<SealedPart>(bytes);
-                GameDataManifest.RequireFormat(part.Format);
-                foreach (var instance in part.Instances)
+                foreach (var instance in Instances(File.ReadAllBytes(stored(file.Sha256)), file.Sha256))
                     if (keys.TryGetValue(instance.Id, out var key))
-                        opened[instance.Id] = Read<SealedContent>(Crypto.OpenAesGcm(instance.Sealed, Convert.FromBase64String(key)));
+                        opened[instance.Id] = Open(instance, key);
             }
             return opened;
         }
+
+        static SealedInstance[] Instances(byte[] file, string sha256)
+        {
+            if (Crypto.Hex(Crypto.Sha256(file)) != sha256)
+                throw GameDataManifest.Unreadable();
+            var part = Read<SealedPart>(file);
+            GameDataManifest.RequireFormat(part.Format);
+            return part.Instances;
+        }
+
+        static SealedContent Open(SealedInstance instance, string key) =>
+            Read<SealedContent>(Crypto.OpenAesGcm(instance.Sealed, Convert.FromBase64String(key)));
 
         static T Read<T>(byte[] json) => Json.Deserialize<T>(Encoding.UTF8.GetString(json));
 

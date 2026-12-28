@@ -45,6 +45,9 @@ namespace Toaba
 
         public IEnumerable<StoredFile> Parts() => Templates.SelectMany(template => template.Parts).Concat(Sealed);
 
+        public IEnumerable<GameDataPartFile> PartsOf(long template) =>
+            Templates.Where(listed => listed.Id == template).SelectMany(listed => listed.Parts);
+
         public static GameDataManifest Read(string json)
         {
             GameDataManifest manifest;

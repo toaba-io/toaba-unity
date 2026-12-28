@@ -179,7 +179,7 @@ namespace Toaba
         {
             if (!IsLoaded || asking.Running)
                 return;
-            if (live.ExpireTime is { } change && clock.TryGetUtcNow(out var now) && now >= change)
+            if (clock.TryGetUtcNow(out var now) && live.Expired(now))
                 AskSoon();
             if (api.Realtime >= askAt)
                 AskInBackground();
@@ -190,35 +190,42 @@ namespace Toaba
 
         async Task AskOnceAsync()
         {
+            LiveValues answer;
+            do
+                answer = await LiveNowAsync();
+            while (answer == null);
+            var changed = !answer.Same(live);
+            live = answer;
+            if (answeredVersion == answer.Version)
+                (answeredVersion, askAt) = (null, null);
+            if (changed && HasUpdate)
+                Events.Raise(UpdateDownloaded);
+        }
+
+        // Null when another player signed in, or the channel changed, before the answer came.
+        async Task<LiveValues> LiveNowAsync()
+        {
             askAt = null;
-            var asked = (players.PlayerId, players.Channel);
-            LiveValues answer = null;
+            var (player, channel) = (players.PlayerId, players.Channel);
+
+            bool Outdated() => (player, channel) != (players.PlayerId, players.Channel);
+
             try
             {
-                answer = asked.PlayerId == null
+                var answer = player == null
                     ? LiveValues.None
-                    : (await players.SendAuthorizedAsync("GET", LiveValues.Path, null, CancellationToken.None)).Data<LiveValues>();
+                    : LiveValues.Read(await players.SendAuthorizedAsync("GET", LiveValues.Path, null, CancellationToken.None), player);
+                return Outdated() ? null : answer;
             }
-            catch (ToabaException) when (asked != (players.PlayerId, players.Channel))
+            catch (ToabaException) when (Outdated())
             {
+                return null;
             }
             catch (ToabaException)
             {
                 AskSoon();
                 throw;
             }
-            if (asked != (players.PlayerId, players.Channel))
-            {
-                await AskOnceAsync();
-                return;
-            }
-            var changed = !answer.Same(live);
-            answer.Player = asked.PlayerId;
-            live = answer;
-            if (answeredVersion == answer.Version)
-                (answeredVersion, askAt) = (null, null);
-            if (changed && HasUpdate)
-                Events.Raise(UpdateDownloaded);
         }
 
         /// <summary>
