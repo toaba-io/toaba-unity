@@ -264,7 +264,7 @@ public static class Greetings
             return errors.Count > 0 ? errors : lines.Skip(Math.Max(0, lines.Count - 20));
         }
 
-        // The one set in Preferences, or else where the SDK installs, since the editor's PATH often isn't the shell's.
+        // The one set in Preferences, or else where the SDK or mise installs, since the editor's PATH often isn't the shell's.
         static string Dotnet()
         {
             var set = EditorPrefs.GetString(DotnetKey, "");
@@ -280,6 +280,7 @@ public static class Greetings
                     "/usr/share/dotnet/dotnet",
                     "/usr/lib64/dotnet/dotnet",
                     Path.Combine(programs, "dotnet", "dotnet"),
+                    Path.Combine(home, ".local", "share", "mise", "dotnet-root", "dotnet"),
                 }
                 .Where(path => path != null)
                 .SelectMany(path => new[] { path, path + ".exe" })

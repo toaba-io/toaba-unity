@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+
+- The editor finds a .NET SDK installed with mise.
+
 ## 0.9.0
 
 - Campaigns can make instances live: `GameData` has them while they're live for the player.
