@@ -255,9 +255,9 @@ namespace Toaba.Tests
             await LoadedAsync(Part(2, 0, Hero(1, "Aria")));
             StagingDeployed();
             backend.TokenSeconds = 60;
+            backend.RefreshFails = true;
             await players.SignInAnonymouslyAsync();
             backend.PlayerChannel = "staging";
-            backend.RefreshFails = true;
 
             await gameData.CheckAsync();
             Assert.That(gameData.HasUpdate, Is.False);
