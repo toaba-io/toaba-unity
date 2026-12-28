@@ -6,6 +6,6 @@ namespace Toaba
         public const string Name = "toaba-unity";
 
         /// <summary>Matches the version in package.json.</summary>
-        public const string Version = "0.9.2";
+        public const string Version = "0.9.3";
     }
 }

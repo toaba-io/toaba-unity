@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.3
+
+- After a function changes the player's items or counters, the game gets the campaigns that now apply to them right
+  away, instead of within a minute.
+
 ## 0.9.2
 
 - Internal cleanup of how live game data is read. Nothing changes for games.
