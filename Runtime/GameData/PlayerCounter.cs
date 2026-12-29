@@ -4,7 +4,7 @@ namespace Toaba
 {
     /// <summary>
     /// A whole number kept for each player: <see cref="Number"/> is the counter's number, and
-    /// <see cref="Subject"/> the number of the instance it is kept for, 0 on a singleton.
+    /// <see cref="Subject"/> the number of the instance it is kept for, 0 on a player singleton.
     /// </summary>
     public readonly struct PlayerCounter : IEquatable<PlayerCounter>
     {
