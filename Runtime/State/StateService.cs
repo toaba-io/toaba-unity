@@ -60,8 +60,8 @@ namespace Toaba
                 lifecycle.Updated += Poll;
                 lifecycle.Resumed += () =>
                 {
-                    if (snapshot is { } held)
-                        _ = CatchUpOrWarnAsync(async () => await CatchUpAsync(held.Player, await RevisionAsync()));
+                    if (IsLoaded)
+                        _ = CatchUpAsync();
                     else if (following && players.IsSignedIn)
                         LoadInBackground();
                 };
@@ -70,10 +70,11 @@ namespace Toaba
 
         /// <summary>
         /// Loads the signed-in player's items, counters and records. Call it once, after sign-in at launch:
-        /// from then on a function call returns once the game holds what it changed, the state
-        /// catches up with changes made elsewhere when the app returns to the foreground, and the
-        /// state of a player who signs in next is loaded in place of the last one's. Awaiting it
-        /// after a sign-in joins a load under way and throws its error.
+        /// from then on a function call returns once the game holds what it changed, gifts from
+        /// campaigns show as they arrive, the state catches up with changes made elsewhere when the
+        /// app returns to the foreground, and the state of a player who signs in next is loaded in
+        /// place of the last one's. Awaiting it after a sign-in joins a load under way and throws its
+        /// error.
         /// </summary>
         /// <exception cref="ToabaException">
         /// <c>network_error</c> when the state couldn't be read; <see cref="ErrorCodes.NotSignedIn"/> when no player is signed in.
@@ -84,6 +85,15 @@ namespace Toaba
             long.TryParse(revision, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) && snapshot?.Player == player
                 ? CatchUpOrWarnAsync(() => CatchUpAsync(player, parsed, Named(changed)))
                 : Task.CompletedTask;
+
+        /// <summary>Takes in what changed outside this game's calls, once a load under way is done.</summary>
+        internal Task CatchUpAsync() => CatchUpOrWarnAsync(async () =>
+        {
+            if (loading.Running)
+                await loading.RunAsync();
+            if (snapshot is { } held)
+                await CatchUpAsync(held.Player, await RevisionAsync());
+        });
 
         /// <summary>The lists a function says it changed; null when it names none, or one this SDK doesn't know.</summary>
         internal static string[] Named(string changed) =>

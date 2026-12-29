@@ -107,6 +107,9 @@ namespace Toaba.Tests
         /// <summary>Those that ended and that every player can still claim from.</summary>
         public (long Instance, string Key, string EndTime)[] ClaimableInstances = Array.Empty<(long, string, string)>();
 
+        /// <summary>The gifts and resets the answers about what's live name as on their way.</summary>
+        public string[] PendingEvents = Array.Empty<string>();
+
         /// <summary>The next deploys' files of encrypted instances.</summary>
         public (long Id, string Sealed)[][] SealedParts = Array.Empty<(long, string)[]>();
 
@@ -218,6 +221,7 @@ namespace Toaba.Tests
                     ClaimableInstances = Given(ClaimableInstances),
                     Version = version,
                     ExpireTime = expireTime,
+                    PendingEvents,
                 },
             }));
             answer.After = LiveDeferred?.Task;

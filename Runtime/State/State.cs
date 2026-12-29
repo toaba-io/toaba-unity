@@ -8,11 +8,11 @@ namespace Toaba
     /// <summary>
     /// The signed-in player's items, counters and records, as the app's functions left them, held in
     /// memory. Load them once after sign-in: a function call that changed them returns once the game
-    /// holds the change, and they catch up with changes made elsewhere when the app returns to the
-    /// foreground. Signing out clears them, and the next player's are loaded in their place. Until
-    /// <see cref="LoadAsync"/> completes, the reads throw a <see cref="ToabaException"/> with the
-    /// code <c>state_not_loaded</c>, and <c>TryFind</c> returns false. Once loaded, the reads can be
-    /// called from any thread.
+    /// holds the change, gifts from campaigns show as they arrive, and they catch up with changes
+    /// made elsewhere when the app returns to the foreground. Signing out clears them, and the next
+    /// player's are loaded in their place. Until <see cref="LoadAsync"/> completes, the reads throw a
+    /// <see cref="ToabaException"/> with the code <c>state_not_loaded</c>, and <c>TryFind</c> returns
+    /// false. Once loaded, the reads can be called from any thread.
     /// </summary>
     public static class State
     {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0
+
+- Campaigns can take each player through steps, such as a gift and then an offer for 3 days. Gifts show in `State` as
+  they arrive.
+
 ## 0.9.3
 
 - After a function changes the player's items or counters, the game gets the campaigns that now apply to them right

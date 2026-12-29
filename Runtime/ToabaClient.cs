@@ -44,8 +44,12 @@ namespace Toaba
         /// <summary>Created on first use, for the player's channel.</summary>
         internal GameDataService GameData
         {
-            get => gameData ??= new GameDataService(AppId, api, Players, Clock, lifecycle: lifecycle);
-            set => gameData = value;
+            get => gameData ?? (GameData = new GameDataService(AppId, api, Players, Clock, lifecycle: lifecycle));
+            set
+            {
+                gameData = value;
+                gameData.GiftArrived += () => _ = state?.CatchUpAsync();
+            }
         }
 
         /// <summary>The app's functions, called as the player signed in to <see cref="Players"/>.</summary>

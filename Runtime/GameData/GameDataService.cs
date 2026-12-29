@@ -13,6 +13,7 @@ namespace Toaba
         const string Key = "game_data";
         const string UnknownVersion = "unknown"; // on an answer stored from an earlier run
         const double SpreadSeconds = 60;
+        const double GiftSeconds = 120;
         static readonly TimeSpan StartWait = TimeSpan.FromSeconds(3);
         static readonly TimeSpan PublishDelay = TimeSpan.FromSeconds(1);
 
@@ -40,6 +41,7 @@ namespace Toaba
         LiveValues live = LiveValues.None; // the last answer
         Task atStart = Task.CompletedTask; // the first load's wait for what's live
         double? askAt; // in ApiClient.Realtime seconds
+        double giftsSince; // when an answer last named a new gift, in the same seconds
         string answeredVersion; // of live values a function had and the game doesn't
 
         public string Channel => snapshot?.Channel;
@@ -53,6 +55,9 @@ namespace Toaba
         bool LiveChanged => snapshot is { } inUse && !live.Same(inUse.Deploy.Live);
 
         public event Action UpdateDownloaded;
+
+        /// <summary>Raised when a gift or a counter reset the game waited for is in the player's state.</summary>
+        internal event Action GiftArrived;
 
         /// <summary>The deploy in use, or null before the first load.</summary>
         internal GameDataSnapshot Current => snapshot;
@@ -207,11 +212,25 @@ namespace Toaba
                 answer = await LiveNowAsync();
             while (answer == null);
             var changed = !answer.Same(live);
+            var awaited = live.Player == answer.Player ? live.PendingEvents : Array.Empty<string>();
             live = answer;
             if (answeredVersion == answer.Version)
                 (answeredVersion, askAt) = (null, null);
             if (changed && HasUpdate)
                 Events.Raise(UpdateDownloaded);
+            FollowGifts(awaited);
+        }
+
+        // While gifts are on their way, asks again after longer and longer pauses, until two minutes after the last new one.
+        void FollowGifts(string[] awaited)
+        {
+            var now = api.Realtime;
+            if (live.PendingEvents.Except(awaited).Any())
+                giftsSince = now;
+            if (live.PendingEvents.Any() && now - giftsSince < GiftSeconds)
+                askAt = Math.Min(askAt ?? double.MaxValue, now + Math.Max(1, now - giftsSince));
+            if (awaited.Except(live.PendingEvents).Any())
+                Events.Raise(GiftArrived);
         }
 
         // Null when another player signed in, or the channel changed, before the answer came.

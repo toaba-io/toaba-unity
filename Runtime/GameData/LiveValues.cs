@@ -28,6 +28,9 @@ namespace Toaba
         /// <summary>When a campaign next starts or ends, or null.</summary>
         public DateTimeOffset? ExpireTime;
 
+        /// <summary>The gifts and counter resets that weren't in the player's state yet.</summary>
+        public string[] PendingEvents = Array.Empty<string>();
+
         /// <summary>The player they are for; null when signed out.</summary>
         [JsonIgnore]
         public string Player;
