@@ -6,7 +6,7 @@ using UnityEngine;
 namespace Toaba
 {
     /// <summary>
-    /// The signed-in player's items, counters and records, as the app's functions left them, held in
+    /// The signed-in player's collectibles, counters and records, as the app's functions left them, held in
     /// memory. Load them once after sign-in: a function call that changed them returns once the game
     /// holds the change, gifts from campaigns show as they arrive, and they catch up with changes
     /// made elsewhere when the app returns to the foreground. Signing out clears them, and the next
@@ -35,15 +35,18 @@ namespace Toaba
             remove => Service.Changed -= value;
         }
 
-        /// <summary>How many of the item the player has, 0 when none.</summary>
-        public static long Quantity(IOwnable item) => Service.Snapshot.Quantity(item);
+        /// <summary>How many of the collectible the player has, 0 when none.</summary>
+        public static long Quantity(ICollectible collectible) => Service.Snapshot.Quantity(collectible);
+
+        /// <summary>How many of the offer the player has ever bought.</summary>
+        public static long Bought(IOffer offer) => Service.Snapshot.Bought(offer);
 
         /// <summary>The player's counter, 0 and without an update time when never set, and 0 once lapsed.</summary>
         public static Counter Counter(PlayerCounter counter) => Service.Snapshot.Counter(counter);
 
         /// <summary>The instances of <typeparamref name="T"/> in the game data in use that the player has at least one of, by instance number.</summary>
         /// <exception cref="InvalidOperationException">When <typeparamref name="T"/> isn't a registered type.</exception>
-        public static IReadOnlyList<T> Owned<T>() where T : GameDataDocument, IOwnable => Service.Snapshot.Owned(GameData.All<T>());
+        public static IReadOnlyList<T> Owned<T>() where T : GameDataDocument, ICollectible => Service.Snapshot.Owned(GameData.All<T>());
 
         /// <summary>
         /// The player's records of a player data template, by key: in the order they were added, unless a

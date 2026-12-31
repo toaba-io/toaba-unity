@@ -21,7 +21,7 @@ namespace Toaba.Tests
         public void SetUp()
         {
             backend = new GameDataBackend { Revision = 3 };
-            backend.Items.Add((1, 10, 3));
+            backend.Collectibles.Add((1, 10, 3));
             backend.Deploy("change_1", (6, 0, new[] { Instance(1) }));
             realtime = 1000;
             changes = 0;
@@ -70,7 +70,7 @@ namespace Toaba.Tests
         void Arrives(string id, long quantity)
         {
             backend.Revision++;
-            backend.Items[0] = (1, quantity, backend.Revision);
+            backend.Collectibles[0] = (1, quantity, backend.Revision);
             backend.PendingEvents = backend.PendingEvents.Where(pending => pending != id).ToArray();
         }
 

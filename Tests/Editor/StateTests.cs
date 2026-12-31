@@ -104,7 +104,7 @@ namespace Toaba.Tests
         void Answer(string revision, string changed = null) => backend.Functions = _ => TestServer.Response.Text(200, "{\"title\":\"Sword\"}",
             new[] { (RevisionHeader, revision), (ChangedHeader, changed) }.Where(header => header.Item2 != null).ToArray());
 
-        int[] ListRequests() => new[] { Listed("items").Length, Listed("counters").Length, Listed("records").Length };
+        int[] ListRequests() => new[] { Listed("collectibles").Length, Listed("counters").Length, Listed("records").Length };
 
         TestServer.Request[] Listed(string list) =>
             backend.StateRequests().Where(request => request.Path == StatePath + "/" + list).ToArray();
@@ -143,7 +143,7 @@ namespace Toaba.Tests
         public async Task Loading_reads_every_page_of_each_list_at_the_revision_the_state_has()
         {
             backend.Revision = 7;
-            backend.Items.AddRange(new[] { (2L, 0L, 5L), (3L, 4L, 6L), (1L, 500L, 7L) });
+            backend.Collectibles.AddRange(new[] { (2L, 0L, 5L), (3L, 4L, 6L), (1L, 500L, 7L) });
             backend.Counters.AddRange(new[] { (33L, 1L, 9L, 6L, Time, Later), (33L, 3L, 2L, 7L, Time, null), (32L, 0L, 1L, 7L, Time, null) });
             backend.Records.AddRange(new[]
             {
@@ -153,7 +153,7 @@ namespace Toaba.Tests
 
             await State.LoadAsync();
 
-            foreach (var pages in new[] { Listed("items"), Listed("counters"), Listed("records") })
+            foreach (var pages in new[] { Listed("collectibles"), Listed("counters"), Listed("records") })
             {
                 Assert.That(pages.Select(page => Query(page, "page_token")), Is.EqualTo(new[] { null, "2" }));
                 Assert.That(pages.Select(page => (Query(page, "page_size"), Query(page, "filter"))), Is.All.EqualTo(("1000", (string)null)));
@@ -175,6 +175,33 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task Bought_reads_the_offers_own_counter()
+        {
+            backend.Revision = 2;
+            backend.Counters.AddRange(new[] { (19L, 50L, 4L, 1L, Time, (string)null), (20L, 50L, 1L, 2L, Time, null) });
+            await LoadedAsync(false, (10L, 0, new[] { Instance(50, ("k1e2y3g4", "gems")), Instance(51, ("k1e2y3g4", "gift")) }));
+
+            IOffer gems = GameData.Find<GemPack>("gems");
+
+            Assert.That((State.Bought(gems), State.Bought(GameData.Find<GemPack>("gift"))), Is.EqualTo((4L, 0L)));
+        }
+
+        [Test]
+        public async Task Collectibles_in_a_record_resolve_in_the_game_data_in_use()
+        {
+            backend.Revision = 1;
+            backend.Records.Add((33, "a", Values(
+                ("r1e2w3a4", new[] { Values(("collectible", 2), ("quantity", 5)) }),
+                ("l1o2w3n4", new[] { new[] { Values(("collectible", 2), ("quantity", 1)) }, new Dictionary<string, object>[0] })), 1, Created, Created));
+            await LoadedAsync(true, UnitAndCurrency());
+
+            var everything = State.Find<Generated.Everything>("a");
+
+            Assert.That(everything.Reward, Is.EqualTo(new Collectibles((GameData.Get<Generated.Currency>(2), 5))));
+            Assert.That(everything.Rewards.Select(reward => reward.Count), Is.EqualTo(new[] { 1, 0 }));
+        }
+
+        [Test]
         public async Task Loading_while_signed_out_throws_not_signed_in()
         {
             var error = await Expect.Throws<ToabaException>(async () => await State.LoadAsync());
@@ -190,6 +217,7 @@ namespace Toaba.Tests
                 () => State.Quantity(new Currency()),
                 () => State.Counter(new PlayerCounter(33, 1)),
                 () => State.Owned<Currency>(),
+                () => State.Bought(new GemPack()),
                 () => State.All<Generated.OwnedUnit>(),
                 () => State.Find<Generated.OwnedUnit>("a"),
                 () => State.Get<Generated.Preferences>(),
@@ -333,7 +361,7 @@ namespace Toaba.Tests
             var preferences = State.Get<Generated.Preferences>();
 
             backend.Revision = 4;
-            backend.Items.Add((1, 3, 4));
+            backend.Collectibles.Add((1, 3, 4));
             Answer("4");
             await Functions.CallAsync("shop/buy");
 
@@ -364,11 +392,11 @@ namespace Toaba.Tests
         public async Task A_function_call_returns_once_caught_up_and_holds_the_revision_its_answer_told()
         {
             backend.Revision = 3;
-            backend.Items.Add((1, 10, 3));
+            backend.Collectibles.Add((1, 10, 3));
             await LoadedAsync();
             backend.Revision = 6;
-            backend.Items[0] = (1, 7, 5);
-            backend.Items.Add((2, 2, 6));
+            backend.Collectibles[0] = (1, 7, 5);
+            backend.Collectibles.Add((2, 2, 6));
             backend.Counters.Add((33, 1, 4, 5, Time, null));
             Answer("5");
 
@@ -377,7 +405,7 @@ namespace Toaba.Tests
             Assert.That((State.Quantity(Currency(1)), State.Quantity(Currency(2))), Is.EqualTo((7L, 2L)));
             Assert.That(State.Counter(Currency(1).BoughtToday).Value, Is.EqualTo(4));
             Assert.That((state.Snapshot.Revision, changes), Is.EqualTo((5L, 1)));
-            Assert.That(Listed("items").Concat(Listed("counters")).Select(request => Query(request, "filter")),
+            Assert.That(Listed("collectibles").Concat(Listed("counters")).Select(request => Query(request, "filter")),
                 Is.EqualTo(new[] { "state_revision > 3", "state_revision > 3" }));
         }
 
@@ -385,15 +413,15 @@ namespace Toaba.Tests
         public async Task An_answer_one_revision_ahead_reads_again_only_the_lists_it_names()
         {
             backend.Revision = 3;
-            backend.Items.Add((2, 10, 3));
+            backend.Collectibles.Add((2, 10, 3));
             backend.Counters.Add((11, 2, 4, 3, Time, null));
             backend.Records.Add((31, "a", Values(("u4n1t0id", 1)), 3, Created, Created));
             await LoadedAsync(true, UnitAndCurrency());
             var gold = GameData.Get<Generated.Currency>(2);
             var units = State.All<Generated.OwnedUnit>();
             backend.Revision = 4;
-            backend.Items[0] = (2, 7, 4);
-            Answer("4", "items");
+            backend.Collectibles[0] = (2, 7, 4);
+            Answer("4", "collectibles");
 
             await Functions.CallAsync("shop/buy");
 
@@ -411,9 +439,9 @@ namespace Toaba.Tests
 
             foreach (var (revision, changed, requests) in new[]
             {
-                ("5", "items", new[] { 1, 1, 1 }),
-                ("6", "items, stock", new[] { 1, 1, 1 }),
-                ("7", "items, records", new[] { 1, 0, 1 }),
+                ("5", "collectibles", new[] { 1, 1, 1 }),
+                ("6", "collectibles, stock", new[] { 1, 1, 1 }),
+                ("7", "collectibles, records", new[] { 1, 0, 1 }),
             })
             {
                 backend.Server.ClearRequests();
@@ -433,8 +461,8 @@ namespace Toaba.Tests
             await LoadedAsync(true, UnitAndCurrency());
             var gold = GameData.Get<Generated.Currency>(2);
             backend.Revision = 4;
-            backend.Items.Add((2, 7, 4));
-            Answer("4", "items");
+            backend.Collectibles.Add((2, 7, 4));
+            Answer("4", "collectibles");
             var deferred = backend.ListDeferred = new TaskCompletionSource<bool>();
 
             var first = Run(() => Functions.CallAsync("shop/buy"));
@@ -474,10 +502,10 @@ namespace Toaba.Tests
         public async Task One_list_failing_uses_nothing_and_doesnt_fail_the_call_and_the_next_answer_catches_up()
         {
             backend.Revision = 3;
-            backend.Items.Add((1, 10, 3));
+            backend.Collectibles.Add((1, 10, 3));
             await LoadedAsync();
             backend.Revision = 4;
-            backend.Items[0] = (1, 8, 4);
+            backend.Collectibles[0] = (1, 8, 4);
             backend.FailingList = "counters";
             Answer("4");
 
@@ -492,7 +520,7 @@ namespace Toaba.Tests
             await Functions.CallAsync("shop/buy");
 
             Assert.That((State.Quantity(Currency(1)), state.Snapshot.Revision, changes), Is.EqualTo((8L, 4L, 1)));
-            Assert.That(Query(Listed("items").Single(), "filter"), Is.EqualTo("state_revision > 3"));
+            Assert.That(Query(Listed("collectibles").Single(), "filter"), Is.EqualTo("state_revision > 3"));
         }
 
         [Test]
@@ -501,7 +529,7 @@ namespace Toaba.Tests
             backend.Revision = 3;
             await LoadedAsync();
             backend.Revision = 4;
-            backend.Items.Add((1, 3, 4));
+            backend.Collectibles.Add((1, 3, 4));
             Answer("4");
             var held = HoldLists();
 
@@ -522,7 +550,7 @@ namespace Toaba.Tests
             backend.Revision = 3;
             await LoadedAsync();
             backend.Revision = 4;
-            backend.Items.Add((1, 3, 4));
+            backend.Collectibles.Add((1, 3, 4));
             Answer("4");
             var held = HoldLists();
 
@@ -532,7 +560,7 @@ namespace Toaba.Tests
             players.SwitchProfile("second");
             backend.ListHeld = null;
             backend.Revision = 1;
-            backend.Items[0] = (2, 5, 1);
+            backend.Collectibles[0] = (2, 5, 1);
             held.SetResult(true);
 
             Assert.That((await call).Title, Is.EqualTo("Sword"));
@@ -547,7 +575,7 @@ namespace Toaba.Tests
             backend.Revision = 3;
             await LoadedAsync();
             backend.Revision = 4;
-            backend.Items.Add((1, 3, 4));
+            backend.Collectibles.Add((1, 3, 4));
             Answer("4");
             var held = HoldLists();
             var cancel = new CancellationTokenSource();
@@ -567,7 +595,7 @@ namespace Toaba.Tests
             backend.Revision = 3;
             await LoadedAsync();
             backend.Revision = 4;
-            backend.Items.Add((1, 3, 4));
+            backend.Collectibles.Add((1, 3, 4));
             Answer("4");
             var held = HoldLists();
 
@@ -590,7 +618,7 @@ namespace Toaba.Tests
             await LoadedAsync();
             store.SaveCalls("pl_1", PendingCalls.Call("k1", "shop/buy"));
             backend.Revision = 4;
-            backend.Items.Add((1, 3, 4));
+            backend.Collectibles.Add((1, 3, 4));
             Answer("4");
 
             var resumed = await Functions.ResumeAsync();
@@ -604,10 +632,10 @@ namespace Toaba.Tests
         {
             Launch(foreground.Lifecycle);
             backend.Revision = 3;
-            backend.Items.Add((1, 10, 3));
+            backend.Collectibles.Add((1, 10, 3));
             await LoadedAsync();
             backend.Revision = 9;
-            backend.Items[0] = (1, 1, 9);
+            backend.Collectibles[0] = (1, 1, 9);
             var changed = Loaded();
 
             foreground.Resume();
@@ -623,11 +651,11 @@ namespace Toaba.Tests
             Launch(foreground.Lifecycle);
             await SecondPlayerSavedAsync();
             await LoadedAsync();
-            backend.FailingList = "items";
+            backend.FailingList = "collectibles";
             players.SwitchProfile("second");
             await Expect.Throws<ToabaException>(async () => await State.LoadAsync());
             backend.FailingList = null;
-            backend.Items.Add((1, 6, 1));
+            backend.Collectibles.Add((1, 6, 1));
             var loaded = Loaded();
 
             foreground.Resume();
@@ -650,12 +678,12 @@ namespace Toaba.Tests
         [Test]
         public async Task Another_player_signing_in_gets_their_state_loaded()
         {
-            backend.Items.Add((1, 10, 3));
+            backend.Collectibles.Add((1, 10, 3));
             await LoadedAsync();
             players.SwitchProfile("second");
             backend.PlayerId = "pl_2";
             backend.Revision = 1;
-            backend.Items[0] = (2, 5, 1);
+            backend.Collectibles[0] = (2, 5, 1);
             var loaded = Loaded();
 
             await players.SignInAnonymouslyAsync();
@@ -749,7 +777,7 @@ namespace Toaba.Tests
             backend.Counters.Add((33, 1, 9, 6, Time, Later));
             await LoadedAsync();
             backend.Revision = 7;
-            backend.Items.Add((1, 3, 7));
+            backend.Collectibles.Add((1, 3, 7));
             Answer("7");
             var held = HoldLists();
 

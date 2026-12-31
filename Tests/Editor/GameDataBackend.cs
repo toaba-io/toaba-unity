@@ -54,8 +54,8 @@ namespace Toaba.Tests
         /// <summary>The revision of the player's state.</summary>
         public long Revision;
 
-        /// <summary>The player's items, in the order Toaba lists them.</summary>
-        public List<(long Id, long Quantity, long Revision)> Items { get; } = new List<(long, long, long)>();
+        /// <summary>The player's collectibles, in the order Toaba lists them.</summary>
+        public List<(long Id, long Quantity, long Revision)> Collectibles { get; } = new List<(long, long, long)>();
 
         /// <summary>The player's counters, in the order Toaba lists them.</summary>
         public List<(long Counter, long Subject, long Value, long Revision, string UpdateTime, string ExpireTime)> Counters { get; } =
@@ -67,7 +67,7 @@ namespace Toaba.Tests
 
         const int StatePageRows = 2;
 
-        /// <summary>The list, items, counters or records, that answers 503, or null for none.</summary>
+        /// <summary>The list, collectibles, counters or records, that answers 503, or null for none.</summary>
         public string FailingList;
 
         /// <summary>When set, a list request is answered as it reaches Toaba, once this completes.</summary>
@@ -296,8 +296,8 @@ namespace Toaba.Tests
                 return Functions(request);
             if (path == StatePath)
                 return TestServer.Response.Text(200, Json.Serialize(new { Data = new { Revision } }));
-            if (path == StatePath + "/items")
-                return Page(request, "items", Items.Select(item => ((object)new { item.Id, item.Quantity }, item.Revision)));
+            if (path == StatePath + "/collectibles")
+                return Page(request, "collectibles", Collectibles.Select(owned => ((object)new { owned.Id, owned.Quantity }, owned.Revision)));
             if (path == StatePath + "/counters")
                 return Page(request, "counters", Counters.Select(counter =>
                     ((object)new { counter.Counter, counter.Subject, counter.Value, counter.UpdateTime, counter.ExpireTime }, counter.Revision)));

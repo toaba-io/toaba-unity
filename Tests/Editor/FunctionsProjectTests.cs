@@ -38,7 +38,7 @@ namespace Toaba.Tests
             Assert.That(Directory.GetFiles(folder).Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal),
                 Is.EqualTo(new[] { "Directory.Build.props", "Functions.asmdef", "Functions.csproj", "Greetings.cs" }));
             Assert.That(File.ReadAllText(Path.Combine(folder, "Functions.csproj")),
-                Does.Contain("<PackageReference Include=\"Toaba.Functions\" Version=\"0.6.0\" />"));
+                Does.Contain("<PackageReference Include=\"Toaba.Functions\" Version=\"0.7.0\" />"));
             Assert.That(File.ReadAllText(Path.Combine(folder, "Greetings.cs")), Does.Contain("[Function(\"hello\")]"));
             var assembly = JObject.Parse(File.ReadAllText(Path.Combine(folder, "Functions.asmdef")));
             Assert.That(((string)assembly["name"], (bool)assembly["autoReferenced"], (bool)assembly["noEngineReferences"]), Is.EqualTo(("Functions", false, true)));

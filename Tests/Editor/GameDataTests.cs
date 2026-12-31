@@ -681,25 +681,91 @@ namespace Toaba.Tests
             Assert.That(await Task.Run(() => GameData.Find<Hero>("mage").Title), Is.EqualTo("Archmage"));
         }
 
+        static object Held(params (long Number, long Quantity)[] held) =>
+            held.Select(one => new { Collectible = one.Number, one.Quantity }).ToArray();
+
         [Test]
-        public async Task An_ownable_reference_resolves_to_the_instance_of_whichever_ownable_template_has_its_number()
+        public async Task Collectibles_resolve_to_the_instances_of_whichever_collectible_template_has_their_numbers()
         {
             await LoadedAsync(
                 Part(2, 0, Hero(1, "knight")),
-                Part(4, 0, Instance(1, ("r1r2r3r4", 21), ("l1l2l3l4", new[] { 22, 21, 1, 99 }))),
+                Part(4, 0, Instance(1, ("r1r2r3r4", Held((22, 3), (21, 100))), ("l1l2l3l4", new[] { Held((21, 1)), Held(), Held((1, 1)), Held((99, 1)) }))),
                 Part(6, 0, Instance(21)),
                 Part(7, 0, Instance(22)));
 
             var settings = GameData.Get<Settings>();
             var gold = GameData.Get<Currency>(21);
 
-            Assert.That(settings.Reward.Value, Is.SameAs(gold));
-            Assert.That(settings.Loot.Take(2).Select(loot => loot.Value), Is.EqualTo(new IOwnable[] { GameData.Get<Shard>(22), gold }));
-            // A hero isn't ownable, and no instance is numbered 99.
-            var missing = settings.Loot.Skip(2).Select(loot => Assert.Throws<ToabaException>(() => _ = loot.Value).Code).ToArray();
+            Assert.That(settings.Reward, Is.EqualTo(new Collectibles((GameData.Get<Shard>(22), 3), (gold, 100))));
+            Assert.That(settings.Loot.Select(loot => loot.Count), Is.EqualTo(new[] { 1, 0, 1, 1 }));
+            Assert.That(settings.Loot[0][0].Collectible, Is.SameAs(gold));
+            // A hero isn't a collectible, and no instance is numbered 99.
+            var missing = settings.Loot.Skip(2).Select(loot => Assert.Throws<ToabaException>(() => _ = loot[0].Collectible).Code).ToArray();
             Assert.That(missing, Is.EqualTo(new[] { ErrorCodes.NotFound, ErrorCodes.NotFound }));
-            Assert.That(Assert.Throws<ToabaException>(() => _ = default(Ref<IOwnable>).Value).Code, Is.EqualTo(ErrorCodes.NotFound));
+            Assert.That(settings.Loot.Skip(2).Select(loot => loot[0].Number), Is.EqualTo(new[] { 1L, 99L }));
             Assert.That(warnings, Is.Empty);
+        }
+
+        [Test]
+        public void Collectibles_are_equal_with_the_same_quantities_in_any_order()
+        {
+            var (gold, shard) = (new Currency(), new Shard());
+            (gold.Number, shard.Number) = (21, 22);
+
+            var reward = new Collectibles((gold, 100), (shard, 1));
+
+            Assert.That(reward == new Collectibles((shard, 1), (gold, 60), (gold, 40)), Is.True);
+            Assert.That(reward != new Collectibles((shard, 2), (gold, 100)), Is.True);
+            Assert.That(default == new Collectibles(), Is.True);
+        }
+
+        [Test]
+        public async Task An_offer_has_its_price_contents_and_limit()
+        {
+            await LoadedAsync(
+                Part(6, 0, Instance(21)),
+                Part(10, 0,
+                    Instance(50, ("k1e2y3g4", "gems"), ("price", new { Type = "collectibles", Collectibles = Held((21, 2)) }), ("gives", Held((21, 500))),
+                        ("limit", new { Count = 3, Per = "week" })),
+                    Instance(51, ("k1e2y3g4", "gift"), ("price", new { Type = "free" }), ("gives", Held((21, 5))))));
+            var gold = GameData.Get<Currency>(21);
+
+            IOffer gems = GameData.Find<GemPack>("gems"), gift = GameData.Find<GemPack>("gift");
+
+            Assert.That((gems.Price.IsFree, gems.Limit.Count, gems.Limit.Per), Is.EqualTo((false, 3, OfferPeriod.Week)));
+            Assert.That(gems.Price.Collectibles, Is.EqualTo(new Collectibles((gold, 2))));
+            Assert.That(gems.Gives, Is.EqualTo(new Collectibles((gold, 500))));
+            Assert.That((gift.Price.IsFree, gift.Price.Collectibles.Count, gift.Limit), Is.EqualTo((true, 0, (OfferLimit)null)));
+            Assert.That(warnings, Is.Empty);
+        }
+
+        [Test]
+        public async Task A_price_this_version_cant_read_throws()
+        {
+            await LoadedAsync(Part(10, 0,
+                Instance(50, ("k1e2y3g4", "paid"), ("price", new { Type = "real_money", Usd = 499 }), ("gives", Held())),
+                Instance(51, ("k1e2y3g4", "empty"), ("price", new { Type = "collectibles" }), ("gives", Held())),
+                Instance(52, ("k1e2y3g4", "missing"), ("gives", Held()))));
+
+            foreach (var key in new[] { "paid", "empty", "missing" })
+            {
+                var price = GameData.Find<GemPack>(key).Price;
+                Assert.That(price.IsFree, Is.False);
+                Assert.That(Assert.Throws<ToabaException>(() => _ = price.Collectibles).Code, Is.EqualTo(ErrorCodes.PriceUnsupported));
+            }
+        }
+
+        [Test]
+        public async Task A_missing_count_period_or_quantity_reads_as_0_and_warns()
+        {
+            await LoadedAsync(Part(10, 0, Instance(50, ("k1e2y3g4", "gems"), ("price", new { Type = "free" }),
+                ("gives", new[] { new { Collectible = 21 } }), ("limit", new { }))));
+
+            var gems = GameData.Find<GemPack>("gems");
+
+            Assert.That((gems.Limit.Count, gems.Limit.Per), Is.EqualTo((0, default(OfferPeriod))));
+            Assert.That((gems.Gives[0].Number, gems.Gives[0].Quantity), Is.EqualTo((21L, 0L)));
+            Assert.That(warnings.Count, Is.EqualTo(3));
         }
 
         [Test]

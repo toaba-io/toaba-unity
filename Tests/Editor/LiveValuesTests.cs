@@ -304,7 +304,7 @@ namespace Toaba.Tests
         {
             Live("v1", (1, Attack, 99));
             await LoadedAsync();
-            Answers("v1", "items");
+            Answers("v1", "collectibles");
             await Functions.CallAsync("buy");
             Pass(TimeSpan.Zero);
             Assert.That(backend.LiveRequests(), Has.Length.EqualTo(1));
@@ -328,7 +328,7 @@ namespace Toaba.Tests
             foreground.Resume();
             await Expect.Until(() => backend.LiveRequests().Length == 2);
 
-            Answers("v2", "items");
+            Answers("v2", "collectibles");
             await Functions.CallAsync("buy");
             backend.LiveDeferred.SetResult(true);
             await gameData.AskAsync();
@@ -362,13 +362,13 @@ namespace Toaba.Tests
             await LoadedAsync();
             backend.LiveDeferred = new TaskCompletionSource<bool>();
             Live("v2", (1, Attack, 50));
-            Answers("v2", "items");
+            Answers("v2", "collectibles");
             await Functions.CallAsync("buy");
             Pass(TimeSpan.Zero);
             await Expect.Until(() => backend.LiveRequests().Length == 2);
 
             Live("v1", (1, Attack, 99));
-            Answers("v1", "items");
+            Answers("v1", "collectibles");
             await Functions.CallAsync("buy");
             backend.LiveDeferred.SetResult(true);
             await gameData.AskAsync();

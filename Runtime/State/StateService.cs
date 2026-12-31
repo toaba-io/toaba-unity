@@ -15,10 +15,10 @@ namespace Toaba
     {
         const string Path = "/v1/state/players/me";
         const string PageSize = "1000";
-        internal const string Items = "items";
+        internal const string Collectibles = "collectibles";
         internal const string Counters = "counters";
         const string Records = "records";
-        static readonly string[] Lists = { Items, Counters, Records };
+        static readonly string[] Lists = { Collectibles, Counters, Records };
 
         readonly PlayersService players;
         readonly ClockService clock;
@@ -69,7 +69,7 @@ namespace Toaba
         }
 
         /// <summary>
-        /// Loads the signed-in player's items, counters and records. Call it once, after sign-in at launch:
+        /// Loads the signed-in player's collectibles, counters and records. Call it once, after sign-in at launch:
         /// from then on a function call returns once the game holds what it changed, gifts from
         /// campaigns show as they arrive, the state catches up with changes made elsewhere when the
         /// app returns to the foreground, and the state of a player who signs in next is loaded in
@@ -106,10 +106,10 @@ namespace Toaba
             owner = player;
             following = true;
             var revision = await RevisionAsync();
-            var (items, counters, records) = await ListsAsync(0);
+            var (collectibles, counters, records) = await ListsAsync(0);
             if (!Current(start, player))
                 throw new ToabaException(ErrorCodes.NetworkError, "The player changed before their state was loaded.");
-            Use(new StateSnapshot(player).With(revision, items, counters, records, log));
+            Use(new StateSnapshot(player).With(revision, collectibles, counters, records, log));
         }
 
         async Task CatchUpAsync(string player, long revision, string[] lists = null)
@@ -127,9 +127,9 @@ namespace Toaba
             var held = snapshot;
             var start = generation;
             var (revision, lists) = answered;
-            var (items, counters, records) = await ListsAsync(held.Revision, revision == held.Revision + 1 ? lists : null);
+            var (collectibles, counters, records) = await ListsAsync(held.Revision, revision == held.Revision + 1 ? lists : null);
             if (Current(start, held.Player))
-                Use(held.With(revision, items, counters, records, log));
+                Use(held.With(revision, collectibles, counters, records, log));
         }
 
         bool Current(int start, string player) => start == generation && players.PlayerId == player;
@@ -177,13 +177,13 @@ namespace Toaba
         async Task<long> RevisionAsync() =>
             (await players.SendAuthorizedAsync("GET", Path, null, CancellationToken.None)).Data<StateRow>().Revision;
 
-        async Task<(List<ItemRow>, List<CounterRow>, List<RecordRow>)> ListsAsync(long after, string[] lists = null)
+        async Task<(List<CollectibleRow>, List<CounterRow>, List<RecordRow>)> ListsAsync(long after, string[] lists = null)
         {
-            var items = ListAsync<ItemRow>(Items, after, lists);
+            var collectibles = ListAsync<CollectibleRow>(Collectibles, after, lists);
             var counters = ListAsync<CounterRow>(Counters, after, lists);
             var records = ListAsync<RecordRow>(Records, after, lists);
-            await Task.WhenAll(items, counters, records);
-            return (items.Result, counters.Result, records.Result);
+            await Task.WhenAll(collectibles, counters, records);
+            return (collectibles.Result, counters.Result, records.Result);
         }
 
         async Task<List<T>> ListAsync<T>(string list, long after, string[] lists)
@@ -216,7 +216,7 @@ namespace Toaba
     }
 
     [Preserve]
-    internal sealed class ItemRow
+    internal sealed class CollectibleRow
     {
         public long Id;
         public long Quantity;

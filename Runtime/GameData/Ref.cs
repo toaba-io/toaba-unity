@@ -1,10 +1,10 @@
 namespace Toaba
 {
     /// <summary>
-    /// A reference to a document, resolved in the deploy it was read from, even after the game
+    /// A reference to an instance, resolved in the deploy it was read from, even after the game
     /// moves to a newer one; one read from a player's record resolves in the game data in use.
-    /// <typeparamref name="T"/> is a document type, or an interface such as
-    /// <see cref="IOwnable"/> that documents of several templates implement.
+    /// <typeparamref name="T"/> is a document, collectible or offer type, or an interface
+    /// such as <see cref="ICollectible"/> that the instances of several templates implement.
     /// </summary>
     public readonly struct Ref<T> where T : class, IGameDataDocument
     {

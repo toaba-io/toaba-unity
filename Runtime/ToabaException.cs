@@ -133,6 +133,12 @@ namespace Toaba
         /// </summary>
         public const string NotLive = "not_live";
 
+        /// <summary>
+        /// An offer's price is newer than this version of the SDK reads, or than the one of Toaba.Functions
+        /// the function was deployed with. Update the package.
+        /// </summary>
+        public const string PriceUnsupported = "price_unsupported";
+
         /// <summary>The player's state was read before <see cref="State.LoadAsync"/> completed.</summary>
         public const string StateNotLoaded = "state_not_loaded";
 
@@ -145,7 +151,7 @@ namespace Toaba
         /// </summary>
         public const string ClockNotSynced = "clock_not_synced";
 
-        /// <summary>The function removed more of an item than the player has. Nothing the call did is kept.</summary>
+        /// <summary>The function removed more of a collectible than the player has. Nothing the call did is kept.</summary>
         public const string InsufficientQuantity = "insufficient_quantity";
 
         /// <summary>

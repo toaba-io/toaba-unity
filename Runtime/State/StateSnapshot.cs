@@ -10,7 +10,7 @@ namespace Toaba
         readonly IReadOnlyDictionary<long, long> quantities;
         readonly IReadOnlyDictionary<PlayerCounter, Counter> counters;
         readonly IReadOnlyDictionary<(long Template, string Key), StoredRecord> records;
-        readonly ConcurrentDictionary<Type, (object Items, object Owned)> owned;
+        readonly ConcurrentDictionary<Type, (object Collectibles, object Owned)> owned;
         readonly ConcurrentDictionary<Type, (long Template, object Table)> read;
 
         public StateSnapshot(string player)
@@ -26,7 +26,7 @@ namespace Toaba
             IReadOnlyDictionary<PlayerCounter, Counter> counters,
             IReadOnlyDictionary<(long Template, string Key), StoredRecord> records,
             DateTimeOffset? now,
-            ConcurrentDictionary<Type, (object Items, object Owned)> owned,
+            ConcurrentDictionary<Type, (object Collectibles, object Owned)> owned,
             ConcurrentDictionary<Type, (long Template, object Table)> read)
         {
             Player = player;
@@ -49,7 +49,9 @@ namespace Toaba
         /// <summary>When the next counter expires, after <see cref="Now"/>.</summary>
         public DateTimeOffset? NextLapse { get; }
 
-        public long Quantity(IOwnable item) => quantities.GetValueOrDefault(item.Number);
+        public long Quantity(ICollectible collectible) => quantities.GetValueOrDefault(collectible.Number);
+
+        public long Bought(IOffer offer) => Counter(GameDataSchema.Bought(offer)).Value;
 
         public Counter Counter(PlayerCounter counter)
         {
@@ -57,12 +59,12 @@ namespace Toaba
             return held.ExpireTime <= Now ? new Counter(0, held.UpdateTime, null) : held;
         }
 
-        public IReadOnlyList<T> Owned<T>(IReadOnlyList<T> items) where T : IOwnable
+        public IReadOnlyList<T> Owned<T>(IReadOnlyList<T> collectibles) where T : ICollectible
         {
-            if (owned.TryGetValue(typeof(T), out var kept) && kept.Items == items)
+            if (owned.TryGetValue(typeof(T), out var kept) && kept.Collectibles == collectibles)
                 return (IReadOnlyList<T>)kept.Owned;
-            var found = items.Where(item => Quantity(item) > 0).ToList();
-            owned[typeof(T)] = (items, found);
+            var found = collectibles.Where(collectible => Quantity(collectible) > 0).ToList();
+            owned[typeof(T)] = (collectibles, found);
             return found;
         }
 
@@ -71,23 +73,23 @@ namespace Toaba
         {
             if (read.TryGetValue(typeof(T), out var held))
                 return (PlayerDataTable<T>)held.Table;
-            var type = GameDataSchema.Record(typeof(T));
+            var type = GameDataSchema.Find(typeof(T));
             var table = new PlayerDataTable<T>(type, records);
             read[typeof(T)] = (type.Template, table);
             return table;
         }
 
         public StateSnapshot With(
-            long revision, IReadOnlyCollection<ItemRow> items, IReadOnlyCollection<CounterRow> rows, IReadOnlyCollection<RecordRow> changed,
+            long revision, IReadOnlyCollection<CollectibleRow> collectibles, IReadOnlyCollection<CounterRow> rows, IReadOnlyCollection<RecordRow> changed,
             Action<string> log) =>
             new StateSnapshot(
                 Player,
                 revision,
-                Merged(quantities, items, item => (item.Id, item.Quantity)),
+                Merged(quantities, collectibles, row => (row.Id, row.Quantity)),
                 Merged(counters, rows, row => (new PlayerCounter(row.Counter, row.Subject), new Counter(row.Value, row.UpdateTime, row.ExpireTime))),
                 Merged(records, changed, log),
                 Now,
-                items.Count == 0 ? owned : null,
+                collectibles.Count == 0 ? owned : null,
                 Kept(read, changed));
 
         public StateSnapshot At(DateTimeOffset? now) =>

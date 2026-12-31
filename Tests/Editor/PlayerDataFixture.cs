@@ -33,6 +33,7 @@ namespace GameDefinitions
         public Stats Stats { get; private set; }
         public global::System.Collections.Generic.IReadOnlyList<int> Levels { get; private set; }
         public int Write_ { get; private set; }
+        public global::Toaba.Collectibles Cost { get; private set; }
 
         public Gear()
         {
@@ -46,6 +47,7 @@ namespace GameDefinitions
             Rarity = global::GameDefinitions.GameDataSchema_.Rarity_Of(row.Value("g1r2a3r4").Choice());
             Stats = global::GameDefinitions.Stats.Read(row.Required("g1s2t3a4").Component() ?? global::Toaba.GameDataRow.Empty);
             Write_ = row.Required("g1w2r3t4").Integer() ?? 0;
+            Cost = global::Toaba.Collectibles.Of(row.Value("g1c2o3s4"));
             Levels = global::Toaba.GameDataList.Of(row.Required("g1l2v3l4").List(), v => v.Integer() ?? 0);
         }
 
@@ -96,15 +98,14 @@ namespace GameDefinitions
     public sealed partial class Settings : global::Toaba.GameDataSingleton
     {
         public string GameName { get; private set; }
-        public global::Toaba.Ref<global::Toaba.IOwnable> Reward { get; private set; }
+        public global::Toaba.Collectibles Reward { get; private set; }
         public global::System.Collections.Generic.IReadOnlyList<int> Levels { get; private set; }
         public global::System.Collections.Generic.IReadOnlyList<Stats> Boosts { get; private set; }
-        public global::Toaba.PlayerCounter FreeToday => new global::Toaba.PlayerCounter(14, 0);
 
         internal static Settings Read(global::Toaba.GameDataRow row) => new Settings
         {
             GameName = row.Required("n1a2m3e4").Text() ?? "",
-            Reward = global::Toaba.Ref<global::Toaba.IOwnable>.Of(row.Required("r1e2w3d4")),
+            Reward = global::Toaba.Collectibles.Of(row.Required("r1e2w3d4")),
             Levels = global::Toaba.GameDataList.Of(row.Required("l1v2l3s4").List(), v => v.Integer() ?? 0),
             Boosts = global::Toaba.GameDataList.Of(row.Value("b5o6n7u8").List(), v => global::GameDefinitions.Stats.Read(v.Component() ?? global::Toaba.GameDataRow.Empty)),
         };
@@ -115,7 +116,7 @@ namespace GameDefinitions
         internal static Marker Read(global::Toaba.GameDataRow row) => new Marker();
     }
 
-    public sealed partial class Currency : global::Toaba.GameDataDocument, global::Toaba.IOwnable
+    public sealed partial class Currency : global::Toaba.GameDataDocument, global::Toaba.ICollectible
     {
         public string Icon { get; private set; }
         public global::Toaba.PlayerCounter BoughtToday => new global::Toaba.PlayerCounter(11, Number);
@@ -126,7 +127,7 @@ namespace GameDefinitions
         };
     }
 
-    public sealed partial class Shard : global::Toaba.GameDataDocument, global::Toaba.IOwnable
+    public sealed partial class Shard : global::Toaba.GameDataDocument, global::Toaba.ICollectible
     {
         internal static Shard Read(global::Toaba.GameDataRow row) => new Shard();
     }
@@ -159,6 +160,9 @@ namespace GameDefinitions
 
     public sealed partial class Preferences : global::Toaba.PlayerSingleton
     {
+        public static global::Toaba.PlayerCounter FreeToday => new global::Toaba.PlayerCounter(14, 0);
+        public static global::Toaba.PlayerCounter Level => new global::Toaba.PlayerCounter(17, 0);
+
         public bool Music { get; private set; }
         public string Language { get; private set; }
         public Gear Gear { get; private set; }
@@ -202,7 +206,7 @@ namespace GameDefinitions
         public global::System.TimeSpan Cooldown { get; private set; }
         public Rarity Tier { get; private set; }
         public global::Toaba.Ref<Unit> Unit { get; private set; }
-        public global::Toaba.Ref<global::Toaba.IOwnable> Reward { get; private set; }
+        public global::Toaba.Collectibles Reward { get; private set; }
         public Stats Bonus { get; private set; }
         public Stats Stats { get; private set; }
         public global::System.Collections.Generic.IReadOnlyList<string> Names { get; private set; }
@@ -213,7 +217,7 @@ namespace GameDefinitions
         public global::System.Collections.Generic.IReadOnlyList<global::System.TimeSpan> Durations { get; private set; }
         public global::System.Collections.Generic.IReadOnlyList<Rarity> Rarities { get; private set; }
         public global::System.Collections.Generic.IReadOnlyList<global::Toaba.Ref<Unit>> Units { get; private set; }
-        public global::System.Collections.Generic.IReadOnlyList<global::Toaba.Ref<global::Toaba.IOwnable>> Rewards { get; private set; }
+        public global::System.Collections.Generic.IReadOnlyList<global::Toaba.Collectibles> Rewards { get; private set; }
         public global::System.Collections.Generic.IReadOnlyList<Gear> Gears { get; private set; }
 
         public Everything()
@@ -232,7 +236,7 @@ namespace GameDefinitions
             Durations = new global::System.Collections.Generic.List<global::System.TimeSpan>();
             Rarities = new global::System.Collections.Generic.List<Rarity>();
             Units = new global::System.Collections.Generic.List<global::Toaba.Ref<Unit>>();
-            Rewards = new global::System.Collections.Generic.List<global::Toaba.Ref<global::Toaba.IOwnable>>();
+            Rewards = new global::System.Collections.Generic.List<global::Toaba.Collectibles>();
             Gears = new global::System.Collections.Generic.List<Gear>();
         }
 
@@ -254,7 +258,7 @@ namespace GameDefinitions
             Cooldown = row.Value("c1o2o3l4").Duration() ?? global::System.TimeSpan.FromSeconds(30);
             Tier = global::GameDefinitions.GameDataSchema_.Rarity_Of(row.Value("t1i2e3r4").Choice(), global::GameDefinitions.Rarity.Common);
             Unit = global::Toaba.Ref<Unit>.Of(row.Value("u1n2i3t4"));
-            Reward = global::Toaba.Ref<global::Toaba.IOwnable>.Of(row.Required("r1e2w3a4"));
+            Reward = global::Toaba.Collectibles.Of(row.Required("r1e2w3a4"));
             Bonus = global::GameDefinitions.Stats.Read(row.Value("b1o2n3u4").Component());
             Stats = global::GameDefinitions.Stats.Read(row.Required("s1t2a3t4").Component() ?? global::Toaba.GameDataRow.Empty);
             Names = global::Toaba.GameDataList.Of(row.Value("l1t2x3t4").List(), v => v.Text() ?? "");
@@ -265,7 +269,7 @@ namespace GameDefinitions
             Durations = global::Toaba.GameDataList.Of(row.Value("l1d2u3r4").List(), v => v.Duration() ?? default);
             Rarities = global::Toaba.GameDataList.Of(row.Value("l1c2h3o4").List(), v => global::GameDefinitions.GameDataSchema_.Rarity_Of(v.Choice()));
             Units = global::Toaba.GameDataList.Of(row.Value("l1r2e3f4").List(), v => global::Toaba.Ref<Unit>.Of(v));
-            Rewards = global::Toaba.GameDataList.Of(row.Value("l1o2w3n4").List(), v => global::Toaba.Ref<global::Toaba.IOwnable>.Of(v));
+            Rewards = global::Toaba.GameDataList.Of(row.Value("l1o2w3n4").List(), v => global::Toaba.Collectibles.Of(v));
             Gears = global::Toaba.GameDataList.Of(row.Value("l1g2e3a4").List(), v => global::GameDefinitions.Gear.Read(v.Component() ?? global::Toaba.GameDataRow.Empty));
         }
 

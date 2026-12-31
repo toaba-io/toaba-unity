@@ -167,7 +167,7 @@ namespace Toaba
         /// <summary>
         /// A function read the deploy with this hash and live values of this version, and changed these
         /// lists of the player's state. A deploy the game holds neither in use nor pending starts a
-        /// check. Another version asks again soon, or at once when items or counters changed, which
+        /// check. Another version asks again soon, or at once when collectibles or counters changed, which
         /// segments depend on, or may have.
         /// </summary>
         internal void Answered(string sha256, string liveVersion, string changedState)
@@ -184,7 +184,7 @@ namespace Toaba
                 return;
             }
             answeredVersion = liveVersion == live.Version ? null : liveVersion;
-            var moved = StateService.Named(changedState)?.Any(list => list is StateService.Items or StateService.Counters) == true;
+            var moved = StateService.Named(changedState)?.Any(list => list is StateService.Collectibles or StateService.Counters) == true;
             // The answer to a request under way may be from before the change.
             if (moved && (answeredVersion != null || asking.Running))
                 askAt = api.Realtime;

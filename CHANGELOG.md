@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.0
+
+- Collectibles replace ownable items: `IOwnable` is now `ICollectible`.
+- `Collectibles`: some collectibles with quantities, as rewards and costs in game data hold them.
+- `IOffer`: an offer's `Price`, `Gives` and `Limit`.
+- `State.Bought(offer)`: how many of an offer the player ever bought.
+- New functions projects use `Toaba.Functions` 0.7.0.
+- Breaking: regenerate your game data code.
+
 ## 0.10.0
 
 - Campaigns can take each player through steps, such as a gift and then an offer for 3 days. Gifts show in `State` as

@@ -1,12 +1,12 @@
 namespace Toaba
 {
-    /// <summary>What a reference resolves to: an instance of a document template.</summary>
+    /// <summary>What a reference resolves to: an instance of a document, collectible or offer template.</summary>
     public interface IGameDataDocument
     {
         long Number { get; }
     }
 
-    /// <summary>An instance of a document template, read by generated game data code.</summary>
+    /// <summary>An instance of a document, collectible or offer template, read by generated game data code.</summary>
     public abstract class GameDataDocument : IGameDataDocument
     {
         /// <summary>The instance's number, which never changes.</summary>
