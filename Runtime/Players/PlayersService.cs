@@ -285,7 +285,7 @@ namespace Toaba
             catch (ToabaException error) when (error.Code == ErrorCodes.InvalidAccessToken)
             {
                 // Another call may have refreshed meanwhile; refreshing from the old token would end the session.
-                var next = session == null ? throw NoPlayer() : session != used ? session : await RefreshAsync(used);
+                var next = session?.PlayerId != used.PlayerId ? throw NoPlayer() : session != used ? session : await RefreshAsync(used);
                 return await api.SendAsync(method, path, body, next.AccessToken, cancellation, extra: extra);
             }
         }

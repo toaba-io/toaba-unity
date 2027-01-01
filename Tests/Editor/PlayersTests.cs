@@ -427,6 +427,26 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task A_call_with_a_rejected_token_is_not_retried_as_the_player_signed_in_since()
+        {
+            server.Answer(201, SessionJson());
+            server.Answer(201, SessionJson(playerId: "pl_2"));
+            server.Answer(401, "{\"error\":\"invalid_access_token\"}");
+            var players = Launch();
+            await players.SignInAnonymouslyAsync();
+            players.SwitchProfile("p2");
+            await players.SignInAnonymouslyAsync();
+
+            async Task AddAsync() => await players.AddEmailAsync("momo@example.com");
+
+            var adding = AddAsync();
+            players.SwitchProfile("default");
+
+            Assert.That((await Expect.Throws<ToabaException>(() => adding)).Code, Is.EqualTo(ErrorCodes.NotSignedIn));
+            Assert.That(server.Requests, Has.Count.EqualTo(3));
+        }
+
+        [Test]
         public async Task A_guest_stays_signed_in_across_launches()
         {
             server.Answer(201, SessionJson());
