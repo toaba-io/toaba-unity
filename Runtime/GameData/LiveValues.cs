@@ -62,6 +62,9 @@ namespace Toaba
         public long Instance;
         public string Key;
         public DateTimeOffset? EndTime;
+
+        /// <summary>The campaign run or step it is live in.</summary>
+        public string Period;
     }
 
     [Preserve]

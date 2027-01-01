@@ -22,6 +22,7 @@ namespace Toaba
         GameDataService gameData;
         FunctionsService functions;
         StateService state;
+        OffersService offers;
 
         /// <summary>The ID of the client's app.</summary>
         public string AppId { get; }
@@ -50,6 +51,7 @@ namespace Toaba
             {
                 gameData = value;
                 gameData.GiftArrived += () => _ = state?.CatchUpAsync();
+                gameData.Used += () => Offers.GameDataUsed();
             }
         }
 
@@ -59,8 +61,18 @@ namespace Toaba
 
         internal StateService State
         {
-            get => state ??= new StateService(Players, Clock, lifecycle);
-            set => state = value;
+            get => state ?? (State = new StateService(Players, Clock, lifecycle));
+            set
+            {
+                state = value;
+                state.Changed += () => offers?.Raise();
+            }
+        }
+
+        internal OffersService Offers
+        {
+            get => offers ??= new OffersService(Players, Clock, GameData, State, retries, lifecycle);
+            set => offers = value;
         }
 
         /// <summary>A client for the app with this ID, using its publishable key from the dashboard.</summary>

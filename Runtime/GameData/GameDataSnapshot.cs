@@ -26,6 +26,17 @@ namespace Toaba
             Deploy = deploy;
         }
 
+        public IEnumerable<IOffer> Offers() =>
+            (Deploy.Documents(typeof(IOffer)) ?? Array.Empty<IGameDataDocuments>()).SelectMany(table => table.All).Cast<IOffer>();
+
+        /// <summary>The offer's campaign, or null for one that is always sold.</summary>
+        public GivenInstance Given(long offer) => Deploy.Live.Instances.FirstOrDefault(given => given.Instance == offer);
+
+        public bool IsLive(IOffer offer, DateTimeOffset now) =>
+            Deploy.Documents(offer.GetType())?.Any(table => table.Search(offer.Number) != null) == true
+            && Deploy.Live.ClaimableInstances.All(ended => ended.Instance != offer.Number)
+            && !(Given(offer.Number)?.EndTime <= now);
+
         public GameDataDocumentTable<T> Documents<T>() where T : GameDataDocument => (GameDataDocumentTable<T>)Deploy.Registered(typeof(T));
 
         public GameDataSingletonTable<T> Singleton<T>() where T : GameDataSingleton => (GameDataSingletonTable<T>)Deploy.Registered(typeof(T));
@@ -65,6 +76,8 @@ namespace Toaba
     // A document table, as a reference to an interface reads it.
     internal interface IGameDataDocuments
     {
+        IReadOnlyList<IGameDataDocument> All { get; }
+
         IGameDataDocument Get(long number);
 
         /// <summary>The document with a number, or null.</summary>
@@ -119,6 +132,8 @@ namespace Toaba
                 keys.TryAdd(found, document);
             return document;
         }
+
+        IReadOnlyList<IGameDataDocument> IGameDataDocuments.All => All;
 
         IGameDataDocument IGameDataDocuments.Get(long number) => Get(number);
 

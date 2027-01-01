@@ -87,17 +87,30 @@ namespace Toaba
                 : Task.CompletedTask;
 
         /// <summary>Takes in what changed outside this game's calls, once a load under way is done.</summary>
-        internal Task CatchUpAsync() => CatchUpOrWarnAsync(async () =>
+        internal Task CatchUpAsync() => CatchUpOrWarnAsync(ReadChangesAsync);
+
+        /// <summary>Takes in what a purchase changed, or reads it when that isn't known or other changes are missing.</summary>
+        internal async Task ChangedAsync(string player, ChangedState changed)
+        {
+            if (changed == null || snapshot?.Player != player)
+                await ReadChangesAsync();
+            else if (!catchingUp.Running && changed.Revision == snapshot.Revision + 1)
+                Use(snapshot.With(changed.Revision, changed.Collectibles, changed.Counters, Array.Empty<RecordRow>(), log));
+            else
+                await CatchUpAsync(player, changed.Revision);
+        }
+
+        /// <summary>The lists a function says it changed; null when it names none, or one this SDK doesn't know.</summary>
+        internal static string[] Named(string changed) =>
+            changed?.Split(',').Select(name => name.Trim()).ToArray() is { } names && names.All(Lists.Contains) ? names : null;
+
+        async Task ReadChangesAsync()
         {
             if (loading.Running)
                 await loading.RunAsync();
             if (snapshot is { } held)
                 await CatchUpAsync(held.Player, await RevisionAsync());
-        });
-
-        /// <summary>The lists a function says it changed; null when it names none, or one this SDK doesn't know.</summary>
-        internal static string[] Named(string changed) =>
-            changed?.Split(',').Select(name => name.Trim()).ToArray() is { } names && names.All(Lists.Contains) ? names : null;
+        }
 
         async Task LoadOnceAsync()
         {
@@ -213,6 +226,14 @@ namespace Toaba
     internal sealed class StateRow
     {
         public long Revision;
+    }
+
+    [Preserve]
+    internal sealed class ChangedState
+    {
+        public long Revision;
+        public CollectibleRow[] Collectibles = Array.Empty<CollectibleRow>();
+        public CounterRow[] Counters = Array.Empty<CounterRow>();
     }
 
     [Preserve]

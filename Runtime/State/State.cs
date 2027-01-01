@@ -36,7 +36,7 @@ namespace Toaba
         }
 
         /// <summary>How many of the collectible the player has, 0 when none.</summary>
-        public static long Quantity(ICollectible collectible) => Service.Snapshot.Quantity(collectible);
+        public static long Quantity(ICollectible collectible) => Service.Snapshot.Quantity(collectible.Number);
 
         /// <summary>How many of the offer the player has ever bought.</summary>
         public static long Bought(IOffer offer) => Service.Snapshot.Bought(offer);

@@ -139,6 +139,18 @@ namespace Toaba
         /// </summary>
         public const string PriceUnsupported = "price_unsupported";
 
+        /// <summary>The offer's limit doesn't allow as many as the player wanted to buy.</summary>
+        public const string SoldOut = "sold_out";
+
+        /// <summary>
+        /// The offer's price or contents aren't the ones the game shows. Call <see cref="GameData.UpdateAsync"/>
+        /// and show the offer again.
+        /// </summary>
+        public const string OfferChanged = "offer_changed";
+
+        /// <summary>The offer isn't sold to the player now. Call <see cref="GameData.UpdateAsync"/> and show what is.</summary>
+        public const string OfferNotLive = "offer_not_live";
+
         /// <summary>The player's state was read before <see cref="State.LoadAsync"/> completed.</summary>
         public const string StateNotLoaded = "state_not_loaded";
 
@@ -151,7 +163,10 @@ namespace Toaba
         /// </summary>
         public const string ClockNotSynced = "clock_not_synced";
 
-        /// <summary>The function removed more of a collectible than the player has. Nothing the call did is kept.</summary>
+        /// <summary>
+        /// The player has too few of a collectible, for what a function removed or an offer costs. Nothing the
+        /// call did is kept.
+        /// </summary>
         public const string InsufficientQuantity = "insufficient_quantity";
 
         /// <summary>
@@ -180,6 +195,8 @@ namespace Toaba
 
         /// <summary>The function couldn't load the game data it read.</summary>
         public const string GameDataUnavailable = "game_data_unavailable";
+
+        internal const string OrderPending = "order_pending";
 
         // Asked again by Toaba.Functions with the same key.
         internal const string IdempotencyKeyInUse = "idempotency_key_in_use";

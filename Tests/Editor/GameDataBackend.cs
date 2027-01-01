@@ -17,6 +17,7 @@ namespace Toaba.Tests
         public const string Files = "/v1/game_data/apps/app_1/files/";
         public const string DeployTime = "2026-11-15T10:42:07.120000Z";
         public const string StatePath = "/v1/state/players/me";
+        public const string OffersPath = "/v1/offers/players/me";
 
         public GameDataBackend() => GameDefinitions.GameDataSchema_.Register_(definitionsSha256: Definitions);
 
@@ -53,6 +54,9 @@ namespace Toaba.Tests
 
         /// <summary>The revision of the player's state.</summary>
         public long Revision;
+
+        /// <summary>Whether the player's state can't be read.</summary>
+        public bool StateDown;
 
         /// <summary>The player's collectibles, in the order Toaba lists them.</summary>
         public List<(long Id, long Quantity, long Revision)> Collectibles { get; } = new List<(long, long, long)>();
@@ -104,6 +108,9 @@ namespace Toaba.Tests
         /// <summary>The instances campaigns made live for every player.</summary>
         public (long Instance, string Key, string EndTime)[] LiveInstances = Array.Empty<(long, string, string)>();
 
+        /// <summary>The campaign run or step they are live in.</summary>
+        public string LivePeriod = "run_1";
+
         /// <summary>Those that ended and that every player can still claim from.</summary>
         public (long Instance, string Key, string EndTime)[] ClaimableInstances = Array.Empty<(long, string, string)>();
 
@@ -122,6 +129,15 @@ namespace Toaba.Tests
         /// <summary>Answers calls to functions.</summary>
         public Func<TestServer.Request, TestServer.Response> Functions =
             _ => TestServer.Response.Text(404, "{\"error\":\"function_not_found\"}");
+
+        /// <summary>What the player bought of limited offers, or null to answer 503.</summary>
+        public List<(long Offer, string Period, int Count, string ResetTime)> PurchaseCounts = new List<(long, string, int, string)>();
+
+        /// <summary>Holds the answers to what the player bought of limited offers until it is done.</summary>
+        public Task CountsHeld;
+
+        /// <summary>Answers orders.</summary>
+        public Func<TestServer.Request, TestServer.Response> Orders = _ => TestServer.Response.Text(400, "{\"error\":\"offer_not_live\"}");
 
         /// <summary>Runs once, after the next bookmark is answered.</summary>
         public Action AfterBookmark;
@@ -209,8 +225,8 @@ namespace Toaba.Tests
 
         TestServer.Response LiveNow()
         {
-            static object Given((long Instance, string Key, string EndTime)[] instances) =>
-                instances.Select(given => new { given.Instance, given.Key, given.EndTime });
+            object Given((long Instance, string Key, string EndTime)[] instances) =>
+                instances.Select(given => new { given.Instance, given.Key, given.EndTime, Period = LivePeriod });
             var (version, expireTime, overrides) = Live.TryGetValue(PlayerId, out var live) ? live : ("none", null, null);
             var answer = LiveFails ? TestServer.Response.Text(503, "{\"error\":\"service_unavailable\"}") : TestServer.Response.Text(200, Json.Serialize(new
             {
@@ -294,6 +310,21 @@ namespace Toaba.Tests
                 return LiveNow();
             if (path.StartsWith("/v1/functions/"))
                 return Functions(request);
+            if (path == OffersPath + "/orders")
+                return Orders(request);
+            if (path == OffersPath)
+            {
+                if (PurchaseCounts == null)
+                    return TestServer.Response.Text(503, "{\"error\":\"service_unavailable\"}");
+                var counts = TestServer.Response.Text(200, Json.Serialize(new
+                {
+                    Data = new { PurchaseCounts = PurchaseCounts.Select(row => new { row.Offer, row.Period, row.Count, row.ResetTime }) },
+                }));
+                counts.After = CountsHeld;
+                return counts;
+            }
+            if (StateDown && path.StartsWith(StatePath))
+                return TestServer.Response.Text(503, "{\"error\":\"service_unavailable\"}");
             if (path == StatePath)
                 return TestServer.Response.Text(200, Json.Serialize(new { Data = new { Revision } }));
             if (path == StatePath + "/collectibles")

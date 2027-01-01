@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0
+
+- `Offers.Status(offer)`: whether the player can buy an offer, and how many more.
+- `Offers.BuyAsync(offer)`: buys an offer.
+- Function calls go on after the game was in the background for long.
+
 ## 0.12.0
 
 - An offer has one counter, `bought`.

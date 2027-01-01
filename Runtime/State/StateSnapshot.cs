@@ -49,7 +49,7 @@ namespace Toaba
         /// <summary>When the next counter expires, after <see cref="Now"/>.</summary>
         public DateTimeOffset? NextLapse { get; }
 
-        public long Quantity(ICollectible collectible) => quantities.GetValueOrDefault(collectible.Number);
+        public long Quantity(long collectible) => quantities.GetValueOrDefault(collectible);
 
         public long Bought(IOffer offer) => Counter(GameDataSchema.Bought(offer)).Value;
 
@@ -63,7 +63,7 @@ namespace Toaba
         {
             if (owned.TryGetValue(typeof(T), out var kept) && kept.Collectibles == collectibles)
                 return (IReadOnlyList<T>)kept.Owned;
-            var found = collectibles.Where(collectible => Quantity(collectible) > 0).ToList();
+            var found = collectibles.Where(collectible => Quantity(collectible.Number) > 0).ToList();
             owned[typeof(T)] = (collectibles, found);
             return found;
         }

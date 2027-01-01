@@ -56,6 +56,9 @@ namespace Toaba
 
         public event Action UpdateDownloaded;
 
+        /// <summary>Raised when the game starts using game data: at the first load and at each move.</summary>
+        internal event Action Used;
+
         /// <summary>Raised when a gift or a counter reset the game waited for is in the player's state.</summary>
         internal event Action GiftArrived;
 
@@ -180,16 +183,24 @@ namespace Toaba
                 return;
             if (liveVersion == UnknownVersion)
             {
-                askAt = api.Realtime;
+                AskNow();
                 return;
             }
             answeredVersion = liveVersion == live.Version ? null : liveVersion;
             var moved = StateService.Named(changedState)?.Any(list => list is StateService.Collectibles or StateService.Counters) == true;
-            // The answer to a request under way may be from before the change.
             if (moved && (answeredVersion != null || asking.Running))
-                askAt = api.Realtime;
+                AskNow();
             else if (answeredVersion != null)
                 AskSoon();
+        }
+
+        /// <summary>Asks what's live at the next frame, or after the request under way, which may be from before a change.</summary>
+        internal void AskNow() => askAt = api.Realtime;
+
+        internal void CheckNow()
+        {
+            CheckInBackground();
+            AskNow();
         }
 
         internal void Poll()
@@ -322,6 +333,7 @@ namespace Toaba
 
         void Moved()
         {
+            Events.Raise(Used);
             // An answer that came during the read.
             if (LiveChanged)
                 Events.Raise(UpdateDownloaded);

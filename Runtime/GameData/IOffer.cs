@@ -25,9 +25,11 @@ namespace Toaba
 
         public bool IsFree { get; }
 
+        internal bool IsSupported => IsFree || collectibles.Count > 0;
+
         /// <summary>The collectibles the offer costs, empty when it's free.</summary>
         /// <exception cref="ToabaException"><c>price_unsupported</c> when this version can't read the price.</exception>
-        public Collectibles Collectibles => IsFree || collectibles.Count > 0
+        public Collectibles Collectibles => IsSupported
             ? collectibles
             : throw new ToabaException(ErrorCodes.PriceUnsupported,
                 "The offer's price isn't supported by this version of the Toaba SDK. Update the package.");
