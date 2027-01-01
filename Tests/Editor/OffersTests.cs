@@ -397,17 +397,12 @@ namespace Toaba.Tests
         }
 
         [Test]
-        public async Task Buying_a_campaigns_offer_asks_what_is_live_next()
+        public async Task Buying_an_offer_asks_what_is_live_next()
         {
-            Live();
             await LoadedAsync();
             backend.Orders = _ => Order(playerState: Changed(4, 100));
 
             await Offers.BuyAsync(Offer("sword"));
-            client.GameData.Poll();
-            Assert.That(backend.LiveRequests(), Is.Empty);
-
-            await Offers.BuyAsync(Offer("halloween"));
             client.GameData.Poll();
             await Expect.Until(() => backend.LiveRequests().Length == 1);
         }

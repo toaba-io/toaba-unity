@@ -122,8 +122,7 @@ namespace Toaba
                 var answer = await retries.RunAsync(id.Player, () => SendAsync(id.Player, id.Order, key), Unanswered, Retries.CallSeconds);
                 unfinished.Remove(id);
                 counts.Add(id.Player, answer.PurchaseCount);
-                if (gameData.Current?.Given(offer.Number) != null)
-                    gameData.AskNow();
+                gameData.AskNow();
                 Raise();
             }
             catch (ToabaException error) when (Unanswered(error))

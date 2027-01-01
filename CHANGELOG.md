@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Journeys that a purchase starts are live right after it.
+
 ## 0.13.0
 
 - `Offers.BuyAsync`: buys an offer.
