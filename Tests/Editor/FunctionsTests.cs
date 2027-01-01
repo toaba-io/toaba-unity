@@ -57,10 +57,20 @@ namespace Toaba.Tests
 
         Task Sent(int count) => Expect.Until(() => FunctionCalls().Length >= count);
 
-        FunctionsService Service(Func<TimeSpan, CancellationToken, Awaitable> wait, Func<double> realtime = null) =>
-            new FunctionsService(new ApiClient("pk_test", backend.Server.Url, wait, realtime), players, new SavedValues(store), () => gameData, () => null, warnings.Add);
+        FunctionsService Service(Func<TimeSpan, CancellationToken, Awaitable> wait, Func<double> realtime = null, AppLifecycle lifecycle = null) =>
+            new FunctionsService(
+                new Retries(new ApiClient("pk_test", backend.Server.Url, wait, realtime), players, lifecycle),
+                players, new SavedValues(store), () => gameData, () => null, warnings.Add);
 
         static Awaitable Never(TimeSpan wait, CancellationToken cancellation) => new AwaitableCompletionSource().Awaitable;
+
+        // Each pause is a random part, at least half, of the longest it may be.
+        void AssertPauses(params double[] longest)
+        {
+            Assert.That(waits, Has.Count.EqualTo(longest.Length));
+            foreach (var (wait, most) in waits.Zip(longest, (wait, most) => (wait.TotalSeconds, most)))
+                Assert.That(wait, Is.InRange(most / 2, most));
+        }
 
         [Test]
         public async Task A_function_call_sends_the_same_request_and_key_until_it_gets_an_answer()
@@ -93,7 +103,7 @@ namespace Toaba.Tests
             Assert.That(calls.Take(8).Select(call => (call.Method, call.Body, call.Headers["X-Toaba-Game-Data"], call.Headers["Idempotency-Key"])),
                 Is.All.EqualTo(("POST", "{\"count\":2}", loaded, key)));
             Assert.That(calls.Skip(8).Single().Headers["Idempotency-Key"], Is.Not.EqualTo(key));
-            Assert.That(waits.Select(wait => wait.TotalSeconds), Is.EqualTo(new[] { 1, 2, 4, 8, 8, 8, 8 }));
+            AssertPauses(1, 2, 4, 8, 16, 30, 30);
             Assert.That(store.SavedCalls(), Is.Empty);
         }
 
@@ -146,13 +156,66 @@ namespace Toaba.Tests
             var weapon = await functions.CallAsync<Weapon>("shop/buy", new { Count = 2 });
 
             Assert.That(error.Code, Is.EqualTo(ErrorCodes.NetworkError));
-            Assert.That(error.Message, Does.Contain("function_unavailable: send 18"));
-            Assert.That(waits.Select(wait => wait.TotalSeconds), Is.EqualTo(new[] { 1, 2, 4 }.Concat(Enumerable.Repeat(8, 14))));
+            Assert.That(error.Message, Does.Contain($"function_unavailable: send {sends}"));
+            Assert.That(now, Is.InRange(90, 120));
             var keys = SentKeys();
-            Assert.That(keys.Take(18).Append(keys[19]), Is.All.EqualTo(key));
-            Assert.That(keys[18], Is.Not.EqualTo(key));
+            Assert.That(keys.Take(sends).Append(keys[sends + 1]), Is.All.EqualTo(key));
+            Assert.That(keys[sends], Is.Not.EqualTo(key));
             Assert.That(weapon.Title, Is.EqualTo("Sword"));
             Assert.That(store.SavedCalls(), Is.Empty);
+        }
+
+        [Test]
+        public async Task A_call_goes_on_when_the_game_returns_however_long_it_was_away()
+        {
+            await players.SignInAnonymouslyAsync();
+            using var foreground = new Foreground();
+            var now = 0.0;
+            var functions = Service(UntilCancelled, () => now, foreground.Lifecycle);
+            backend.Functions = _ => TestServer.Response.Drop();
+            var call = functions.CallAsync<Weapon>("shop/buy");
+            await Expect.Until(() => waits.Count == 1);
+
+            foreground.Lifecycle.Changed(false);
+            now += 3600;
+            foreground.Lifecycle.Changed(true);
+            await Expect.Until(() => waits.Count == 2);
+            backend.Functions = _ => TestServer.Response.Text(200, "{\"title\":\"Sword\"}");
+            foreground.Resume();
+
+            Assert.That((await call).Title, Is.EqualTo("Sword"));
+            Assert.That(SentKeys().Distinct().Count(), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task A_call_cut_off_while_the_game_was_away_is_sent_again_at_once()
+        {
+            await players.SignInAnonymouslyAsync();
+            using var foreground = new Foreground();
+            var functions = Service(UntilCancelled, lifecycle: foreground.Lifecycle);
+            var cutOff = new TaskCompletionSource<bool>();
+            backend.Functions = _ =>
+            {
+                var drop = TestServer.Response.Drop();
+                drop.After = cutOff.Task;
+                return drop;
+            };
+            var call = functions.CallAsync<Weapon>("shop/buy");
+            await Sent(1);
+
+            foreground.Resume();
+            backend.Functions = _ => TestServer.Response.Text(200, "{\"title\":\"Sword\"}");
+            cutOff.SetResult(true);
+
+            Assert.That((await call).Title, Is.EqualTo("Sword"));
+        }
+
+        Awaitable UntilCancelled(TimeSpan wait, CancellationToken cancellation)
+        {
+            waits.Add(wait);
+            var done = new AwaitableCompletionSource();
+            cancellation.Register(() => done.TrySetCanceled());
+            return done.Awaitable;
         }
 
         [Test]
@@ -191,7 +254,7 @@ namespace Toaba.Tests
 
             await Expect.Throws<OperationCanceledException>(async () => await functions.CallAsync("shop/buy", null, cancel.Token));
 
-            Assert.That(waits.Select(wait => wait.TotalSeconds), Is.EqualTo(new[] { 1 }));
+            AssertPauses(1);
             Assert.That(FunctionCalls(), Has.Length.EqualTo(1));
             Assert.That(store.SavedCalls(), Has.Length.EqualTo(1));
             backend.Functions = _ => TestServer.Response.Text(200, "{}");
@@ -482,7 +545,7 @@ namespace Toaba.Tests
             backend.PlayerChannel = "staging";
             await players.SignInAnonymouslyAsync();
             backend.Functions = _ => TestServer.Response.Text(200, "{}");
-            var functions = new FunctionsService(backend.Api(waits), players, new SavedValues(store), () => gameData, () => null, warnings.Add);
+            var functions = new FunctionsService(new Retries(backend.Api(waits), players), players, new SavedValues(store), () => gameData, () => null, warnings.Add);
 
             await functions.CallAsync("hello");
             await functions.CallAsync("hello");

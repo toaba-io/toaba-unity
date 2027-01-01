@@ -13,7 +13,6 @@ namespace Toaba
     /// <summary>The app's functions, called as the signed-in player.</summary>
     public sealed class FunctionsService
     {
-        const double AskingSeconds = 120;
         const long KeptSeconds = 23 * 60 * 60;
         const string GameDataHeader = "X-Toaba-Game-Data";
         const string LiveHeader = "X-Toaba-LiveOps";
@@ -21,11 +20,11 @@ namespace Toaba
         const string ChangedHeader = "X-Toaba-State-Changed";
         const string KeyHeader = "Idempotency-Key";
 
-        readonly ApiClient api;
         readonly PlayersService players;
         readonly SavedValues savedValues;
         readonly Func<GameDataService> gameData;
         readonly Func<StateService> state;
+        readonly Retries retries;
         readonly Action<string> log;
         readonly bool development;
         readonly HashSet<string> sending = new HashSet<string>();
@@ -34,18 +33,18 @@ namespace Toaba
         /// <param name="gameData">The game data service, if the game uses one.</param>
         /// <param name="state">The player's state, if the game uses it.</param>
         internal FunctionsService(
-            ApiClient api,
+            Retries retries,
             PlayersService players,
             SavedValues savedValues,
             Func<GameDataService> gameData,
             Func<StateService> state,
             Action<string> log = null)
         {
-            this.api = api;
             this.players = players;
             this.savedValues = savedValues;
             this.gameData = gameData;
             this.state = state;
+            this.retries = retries;
             this.log = log ?? Debug.LogWarning;
             development = Debug.isDebugBuild;
         }
@@ -55,7 +54,7 @@ namespace Toaba
         /// <c>players/42/score</c>, and returns its answer as <typeparamref name="T"/>, or as its text for <c>string</c>. The fields of
         /// <paramref name="args"/>, or its entries when it is a dictionary, are the function's parameters,
         /// by name; null ones are left out. The function runs once per call, even when the connection
-        /// drops: the SDK asks again, for up to about two minutes, and gets the same answer. If a call
+        /// drops: the SDK asks again, for up to about two minutes in the foreground, and gets the same answer. If a call
         /// ends without an answer, call it again with the same arguments: the function still runs once,
         /// and you get its answer. Cancelling stops the waiting, and the function still runs: call again, or
         /// <see cref="ResumeAsync"/>, to get its answer. When the player's <see cref="State"/> is
@@ -170,7 +169,7 @@ namespace Toaba
             sending.Add(call.Key);
             try
             {
-                var answer = await AskAsync(player, call, AskingSeconds, cancellation);
+                var answer = await AskAsync(player, call, Retries.CallSeconds, cancellation);
                 Remove(player, call);
                 return answer;
             }
@@ -207,11 +206,9 @@ namespace Toaba
                 headers[LiveHeader] = version;
             var path = "/v1/functions/" + call.Name.TrimStart('/');
             var body = call.Body == null ? null : new JRaw(call.Body);
-            var start = api.Realtime;
-            for (var sent = 0; ; sent++)
+
+            async Awaitable<ApiResponse> AskOnceAsync()
             {
-                if (players.PlayerId != player)
-                    throw new ToabaException(ErrorCodes.NetworkError, "The player changed before the call was answered.");
                 string revision = null;
                 string changed = null;
                 var request = new RequestOptions
@@ -228,19 +225,14 @@ namespace Toaba
                 {
                     return await players.SendAuthorizedAsync("POST", path, body, cancellation, request);
                 }
-                catch (ToabaException error) when (Unanswered(error))
-                {
-                    var wait = TimeSpan.FromSeconds(1 << Math.Min(sent, 3));
-                    if (api.Realtime - start + wait.TotalSeconds > askingSeconds)
-                        throw;
-                    await api.WaitAsync(wait, cancellation);
-                }
                 finally
                 {
                     if (held != null)
                         await held.AnsweredAsync(player, revision, changed);
                 }
             }
+
+            return await retries.RunAsync(player, AskOnceAsync, Unanswered, askingSeconds, cancellation);
         }
 
         static bool Unanswered(ToabaException error) =>

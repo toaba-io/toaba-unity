@@ -8,6 +8,8 @@ namespace Toaba
     {
         public bool InForeground { get; private set; } = true;
 
+        public event Action Paused;
+
         /// <summary>Raised once per return, though pause and focus often change together.</summary>
         public event Action Resumed;
 
@@ -28,13 +30,10 @@ namespace Toaba
 
         internal void Changed(bool active)
         {
-            if (!active)
-                InForeground = false;
-            else if (!InForeground)
-            {
-                InForeground = true;
-                Events.Raise(Resumed);
-            }
+            if (active == InForeground)
+                return;
+            InForeground = active;
+            Events.Raise(active ? Resumed : Paused);
         }
     }
 }

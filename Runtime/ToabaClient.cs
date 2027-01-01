@@ -16,6 +16,7 @@ namespace Toaba
         readonly ApiClient api;
         readonly SavedValues savedValues;
         readonly AppLifecycle lifecycle;
+        readonly Retries retries;
         StatusService status;
         ContentService content;
         GameDataService gameData;
@@ -53,7 +54,8 @@ namespace Toaba
         }
 
         /// <summary>The app's functions, called as the player signed in to <see cref="Players"/>.</summary>
-        public FunctionsService Functions => functions ??= new FunctionsService(api, Players, savedValues, () => gameData, () => state);
+        public FunctionsService Functions => functions ??=
+            new FunctionsService(retries, Players, savedValues, () => gameData, () => state);
 
         internal StateService State
         {
@@ -74,6 +76,7 @@ namespace Toaba
             savedValues = new SavedValues(store ?? SecureStore.ForPlatform(appId));
             lifecycle = Application.isPlaying ? AppLifecycle.Create() : null;
             Players = new PlayersService(api.WithHeaders(ClientContext.Headers()), savedValues, browser, lifecycle);
+            retries = new Retries(api, Players, lifecycle);
         }
 
         internal static ToabaClient Shared
