@@ -85,9 +85,7 @@ namespace Toaba
         /// <exception cref="ArgumentException">When a value of the route is missing or empty.</exception>
         public async Awaitable<T> CallAsync<T>(
             string route, IReadOnlyDictionary<string, object> routeValues, object args, CancellationToken cancellation) =>
-            await SendAsync(route, routeValues, args, cancellation) is var answer && typeof(T) == typeof(string)
-                ? (T)(object)answer.Text
-                : answer.Body<T>();
+            (await SendAsync(route, routeValues, args, cancellation)).TextOrBody<T>();
 
         /// <inheritdoc cref="CallAsync{T}(string, IReadOnlyDictionary{string, object}, object, CancellationToken)"/>
         public async Awaitable CallAsync(

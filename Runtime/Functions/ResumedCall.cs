@@ -28,7 +28,7 @@ namespace Toaba
 
         /// <summary>The function's answer as <typeparamref name="T"/>, read as <c>CallAsync</c> reads it.</summary>
         /// <exception cref="ToabaException">The call's <see cref="Error"/>, when it failed.</exception>
-        public T Result<T>() => Error == null ? answer.Body<T>() : throw Error;
+        public T Result<T>() => Error == null ? answer.TextOrBody<T>() : throw Error;
 
         /// <summary>
         /// Whether the call was to the function at <paramref name="route"/>: the route of the generated

@@ -283,6 +283,21 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task A_resumed_call_answers_text_as_text()
+        {
+            await players.SignInAnonymouslyAsync();
+            backend.Functions = _ => TestServer.Response.Drop();
+            _ = Service(Never).CallAsync<string>("hello");
+            await Sent(1);
+
+            Launch();
+            backend.Functions = _ => TestServer.Response.Text(200, "Hello Momoiro");
+            var resumed = await Functions.ResumeAsync();
+
+            Assert.That(resumed.Single().Result<string>(), Is.EqualTo("Hello Momoiro"));
+        }
+
+        [Test]
         public async Task A_call_the_game_closed_during_is_finished_at_the_next_launch_with_the_same_key_and_body()
         {
             await players.SignInAnonymouslyAsync();
