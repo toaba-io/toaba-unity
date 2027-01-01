@@ -6,7 +6,7 @@ using UnityEngine.ResourceManagement.ResourceProviders;
 
 namespace Toaba
 {
-    // One bundle of a content set: found on the device or downloaded to it, then loaded from its file.
+    // Loads one bundle of a content set, downloading it first when needed.
     internal sealed class BundleLoad : IAssetBundleResource, IProgress<ContentProgress>
     {
         readonly ProvideHandle handle;
@@ -73,8 +73,7 @@ namespace Toaba
             return unload;
         }
 
-        // For WaitForCompletion, which holds the main thread: a download needs frames, so only a
-        // bundle that's on the device can load.
+        // WaitForCompletion blocks the frames a download needs, so only a bundle on the device can load.
         bool FinishNow()
         {
             try

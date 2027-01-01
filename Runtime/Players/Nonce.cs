@@ -1,8 +1,8 @@
 namespace Toaba
 {
     /// <summary>
-    /// A one-time value that ties a native ID token to this sign-in. Give <see cref="Hashed"/> to
-    /// Google's or Apple's SDK and <see cref="Raw"/> to Toaba.
+    /// A one-time value for signing in with an ID token. Give <see cref="Hashed"/> to Google's or Apple's SDK and
+    /// <see cref="Raw"/> to Toaba.
     /// </summary>
     public sealed class Nonce
     {

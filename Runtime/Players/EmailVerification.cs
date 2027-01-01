@@ -6,18 +6,18 @@ using UnityEngine.Scripting;
 namespace Toaba
 {
     /// <summary>
-    /// A code emailed to the player, waiting to be entered. It survives restarts: see
-    /// <see cref="PlayersService.PendingEmail"/>.
+    /// The result of a sign-in or an added account. When <see cref="NeedsCode"/>, ask the player for the code Toaba
+    /// emailed and call <see cref="VerifyAsync"/>.
     /// </summary>
     public sealed class EmailVerification
     {
         readonly PlayersService players;
         internal readonly PendingCode Pending;
 
-        /// <summary>Where the code went, or null when it went to a Google or Apple account's email.</summary>
+        /// <summary>Where the code went; null for a Google or Apple account's email.</summary>
         public string Email { get; }
 
-        /// <summary>False when the player is already done, which is the usual case.</summary>
+        /// <summary>Whether the player must enter a code. False when the sign-in is complete.</summary>
         public bool NeedsCode => Pending != null;
 
         /// <summary>When the code stops working, when known.</summary>
@@ -30,18 +30,16 @@ namespace Toaba
             Pending = pending;
         }
 
-        /// <summary>
-        /// Enters the code the player received.
-        /// </summary>
+        /// <summary>Completes the sign-in with the code the player entered.</summary>
+        /// <exception cref="InvalidOperationException">No code is needed.</exception>
         /// <exception cref="ToabaException">
-        /// <see cref="ErrorCodes.InvalidCode"/> for a wrong or expired code, and the player can try again;
-        /// <see cref="ErrorCodes.NotSignedIn"/> when the code adds an email and no player is signed in.
+        /// <c>invalid_code</c>: the code is wrong or expired; let the player try again. <c>not_signed_in</c>: the code adds
+        /// an email, and no player is signed in.
         /// </exception>
         public Awaitable VerifyAsync(string code, CancellationToken cancellation = default) =>
             players.VerifyAsync(this, code, cancellation);
     }
 
-    // A flow from Toaba plus what's needed to resume it after a restart.
     [Preserve]
     internal sealed class PendingCode
     {
@@ -49,7 +47,7 @@ namespace Toaba
         public DateTimeOffset? ExpireTime;
         public string Email;
 
-        /// <summary>True when it adds the email to the signed-in player; false when it signs in.</summary>
+        /// <summary>Whether it adds an email to the signed-in player.</summary>
         public bool Linking;
     }
 }

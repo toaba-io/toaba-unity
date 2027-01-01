@@ -32,13 +32,13 @@ namespace Toaba
         }
 
         /// <summary>
-        /// Decrypts AES-256-GCM, for which Unity has no working type: a 12-byte nonce, the encrypted
-        /// bytes, then a 16-byte tag. It doesn't check the tag: the hash of the file they came in was.
+        /// AES-256-GCM, which Unity doesn't have: a 12-byte nonce, the encrypted bytes, a 16-byte tag. It doesn't check the
+        /// tag, so the caller must have checked the file's hash.
         /// </summary>
         public static byte[] OpenAesGcm(byte[] content, byte[] key)
         {
             const int nonce = 12, tag = 16, block = 16;
-            // Each block of bytes is combined with the encrypted nonce and block number, which starts at 2.
+            // Each block is combined with the encrypted nonce and counter, which starts at 2.
             var length = content.Length - nonce - tag;
             var numbered = new byte[(length + block - 1) / block * block];
             for (var i = 0; i < numbered.Length; i += block)

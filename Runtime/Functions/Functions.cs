@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Toaba
 {
-    /// <summary>The functions of the app set in Project Settings → Toaba, called as the signed-in player.</summary>
+    /// <summary>Calls the app's functions as the signed-in player.</summary>
     public static class Functions
     {
         static FunctionsService Service => ToabaClient.Shared.Functions;

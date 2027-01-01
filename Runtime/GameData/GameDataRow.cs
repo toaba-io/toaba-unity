@@ -2,28 +2,25 @@ using System;
 
 namespace Toaba
 {
-    /// <summary>One instance's values, or a component's, keyed by parameter ID.</summary>
+    /// <summary>The values of an instance or component by parameter ID, for generated game data code.</summary>
     public sealed class GameDataRow
     {
-        /// <summary>
-        /// A row with no values: what a required component that the data lacks reads as. Its reads
-        /// never warn: the missing component already did.
-        /// </summary>
+        /// <summary>Stands in for a missing required component. Its reads don't warn again.</summary>
         public static GameDataRow Empty { get; } = new GameDataRow(0, null, null, null);
 
         readonly long template;
-        readonly GameDataRow instance; // the instance a component belongs to
-        readonly string path; // the component's parameter IDs from the instance, joined by "."
-        string[] ids = Array.Empty<string>(); // in ordinal order
+        readonly GameDataRow instance; // of a component
+        readonly string path; // of a component: its parameter IDs joined by "."
+        string[] ids = Array.Empty<string>(); // sorted ordinally
         object[] values = Array.Empty<object>();
 
         /// <summary>The instance's number; 0 for a component's row.</summary>
         public long Number { get; private set; }
 
-        /// <summary>The deploy the row belongs to, where its references resolve and its reads warn; null for none.</summary>
+        /// <summary>Null for a player's record.</summary>
         internal GameDataDeploy Deploy { get; }
 
-        // A player's record's: where its reads of a value of another type warn, its template's name and its key.
+        // Set on a player's record, for its warnings.
         internal Action<string> Log;
         internal string TemplateName;
         internal string Key;
@@ -36,7 +33,7 @@ namespace Toaba
             this.path = path;
         }
 
-        // Values are a string, a long, a double, a bool, a component's row or an object[] of values.
+        // A value is a string, long, double, bool, GameDataRow or object[] of values.
         internal void Fill(long number, string[] ids, object[] values)
         {
             Number = number;
@@ -44,14 +41,14 @@ namespace Toaba
             this.values = values;
         }
 
-        /// <summary>The value under the parameter ID, absent when the row has none.</summary>
+        /// <summary>The value of a parameter; absent when there is none.</summary>
         public GameDataValue Value(string parameterId)
         {
             var index = parameterId == null ? -1 : Array.BinarySearch(ids, parameterId, StringComparer.Ordinal);
             return new GameDataValue(index < 0 ? null : values[index], this, parameterId);
         }
 
-        /// <summary>The same, logging a warning when the value is absent: the parameter is required.</summary>
+        /// <summary>The value of a required parameter. Warns when it is absent.</summary>
         public GameDataValue Required(string parameterId)
         {
             var value = Value(parameterId);

@@ -4,22 +4,22 @@ using System.Collections.Generic;
 namespace Toaba
 {
     /// <summary>
-    /// The instances only campaigns give the player. They change with the rest of the game data:
-    /// see <see cref="GameData.HasUpdate"/>.
+    /// The instances campaigns give the player. They change with the game data: see <see
+    /// cref="GameData.HasUpdate"/>.
     /// </summary>
     public static class LiveOps
     {
-        /// <summary>The instances campaigns made live, by instance number.</summary>
+        /// <summary>The live instances, by instance number.</summary>
         /// <exception cref="ToabaException"><c>game_data_not_loaded</c> before <see cref="GameData.LoadAsync"/> completes.</exception>
         /// <exception cref="InvalidOperationException">When <typeparamref name="T"/> isn't a registered type.</exception>
         public static IReadOnlyList<Live<T>> Live<T>() where T : GameDataDocument => Documents<T>().Live;
 
         /// <summary>
-        /// The instances that ended and that the player can still claim from, by instance number.
-        /// <see cref="GameData.All{T}"/> leaves them out, and the other reads find them.
+        /// Ended instances the player can still claim from, by instance number. <see cref="GameData.All{T}"/> leaves them
+        /// out; the other reads find them.
         /// </summary>
         /// <exception cref="ToabaException"><c>game_data_not_loaded</c> before <see cref="GameData.LoadAsync"/> completes.</exception>
-        /// <exception cref="InvalidOperationException">When <typeparamref name="T"/> isn't a registered type.</exception>
+        /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't a registered type.</exception>
         public static IReadOnlyList<Live<T>> Claimable<T>() where T : GameDataDocument => Documents<T>().Claimable;
 
         static GameDataDocumentTable<T> Documents<T>() where T : GameDataDocument => ToabaClient.Shared.GameData.Snapshot.Documents<T>();
@@ -36,10 +36,7 @@ namespace Toaba
 
         public T Item { get; }
 
-        /// <summary>
-        /// When the campaign ends, null for one with no end; for an instance to claim, when its claim
-        /// period ends. Count down with <see cref="Clock.Remaining"/>.
-        /// </summary>
+        /// <summary>When the campaign ends, or the claim period of a claimable instance; null for no end.</summary>
         public DateTimeOffset? EndTime { get; }
     }
 }

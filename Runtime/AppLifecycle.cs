@@ -10,7 +10,7 @@ namespace Toaba
 
         public event Action Paused;
 
-        /// <summary>Raised once per return, though pause and focus often change together.</summary>
+        /// <summary>Raised once per return, even when pause and focus both change.</summary>
         public event Action Resumed;
 
         public event Action Updated;

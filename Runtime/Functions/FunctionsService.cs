@@ -30,8 +30,6 @@ namespace Toaba
         readonly HashSet<string> sending = new HashSet<string>();
         (string, string) warned;
 
-        /// <param name="gameData">The game data service, if the game uses one.</param>
-        /// <param name="state">The player's state, if the game uses it.</param>
         internal FunctionsService(
             Retries retries,
             PlayersService players,
@@ -50,23 +48,17 @@ namespace Toaba
         }
 
         /// <summary>
-        /// Calls the function <paramref name="name"/>, which carries its route's values, such as
-        /// <c>players/42/score</c>, and returns its answer as <typeparamref name="T"/>, or as its text for <c>string</c>. The fields of
-        /// <paramref name="args"/>, or its entries when it is a dictionary, are the function's parameters,
-        /// by name; null ones are left out. The function runs once per call, even when the connection
-        /// drops: the SDK asks again, for up to about two minutes in the foreground, and gets the same answer. If a call
-        /// ends without an answer, call it again with the same arguments: the function still runs once,
-        /// and you get its answer. Cancelling stops the waiting, and the function still runs: call again, or
-        /// <see cref="ResumeAsync"/>, to get its answer. When the player's <see cref="State"/> is
-        /// loaded, the call returns after the state has caught up with what the function changed; if
-        /// catching up fails, the call still returns, and the state catches up at the next call or
-        /// when the app returns to the foreground.
+        /// Calls a function by its name with the route values filled in, such as <c>players/42/score</c>. The fields or
+        /// dictionary entries of <paramref name="args"/> are its parameters; null ones are left out. The answer is read
+        /// as <typeparamref name="T"/>, or returned as plain text for <c>string</c>.
+        /// The function runs once: without an answer the SDK asks again, for up to about two minutes in the foreground.
+        /// After a <c>network_error</c> or a cancelled call, the same call or <see cref="ResumeAsync"/> gets the answer.
+        /// A loaded <see cref="State"/> is updated before the call returns; if that fails, it catches up later.
         /// </summary>
         /// <exception cref="ToabaException">
-        /// The function's own error code, or <c>insufficient_quantity</c>, <c>not_found</c>,
-        /// <c>record_limit_exceeded</c>, <c>game_data_changed</c>, <c>validation_failed</c>,
-        /// <c>function_failed</c>, <c>function_not_found</c> or <c>invocation_limit_reached</c>;
-        /// <c>network_error</c> after two minutes without an answer; <see cref="ErrorCodes.NotSignedIn"/> when no player is signed in.
+        /// The function's own error, or one of <see cref="ErrorCodes"/>, such as <c>insufficient_quantity</c> or
+        /// <c>game_data_changed</c>. <c>network_error</c>: no answer arrived, or another player signed in.
+        /// <c>not_signed_in</c>: no player is signed in.
         /// </exception>
         public Awaitable<T> CallAsync<T>(string name, object args = null, CancellationToken cancellation = default) =>
             CallAsync<T>(name, null, args, cancellation);
@@ -76,13 +68,10 @@ namespace Toaba
             CallAsync(name, null, args, cancellation);
 
         /// <summary>
-        /// Calls the function at <paramref name="route"/>, such as <c>shop/{id}</c>, with each
-        /// <c>{value}</c> filled from <paramref name="routeValues"/> and escaped:
-        /// <c>CallAsync&lt;Offer&gt;("shop/{id}", new Dictionary&lt;string, object&gt; { ["id"] = 42 }, args, cancellation)</c>.
-        /// The generated methods call this, and <see cref="ResumedCall.Is"/> compares with the route.
-        /// Otherwise as <see cref="CallAsync{T}(string, object, CancellationToken)"/>.
+        /// Calls a function by its route, such as <c>shop/{id}</c>, with the values of <paramref name="routeValues"/>
+        /// filled in and escaped. Generated methods use it. Otherwise as <see cref="CallAsync{T}(string, object, CancellationToken)"/>.
         /// </summary>
-        /// <exception cref="ArgumentException">When a value of the route is missing or empty.</exception>
+        /// <exception cref="ArgumentException">A route value is missing or empty.</exception>
         public async Awaitable<T> CallAsync<T>(
             string route, IReadOnlyDictionary<string, object> routeValues, object args, CancellationToken cancellation) =>
             (await SendAsync(route, routeValues, args, cancellation)).TextOrBody<T>();
@@ -93,13 +82,11 @@ namespace Toaba
             await SendAsync(route, routeValues, args, cancellation);
 
         /// <summary>
-        /// Gets the answers of the signed-in player's calls the game didn't get, such as when it closed
-        /// or lost its connection, in the order they were made. Each function still runs once. Call it
-        /// after sign-in at launch, and again whenever the game wants to collect answers, such as when
-        /// the connection comes back. A call that gets no answer stays for next time; calls older than
-        /// about a day are dropped. Cancelled, it returns the answers it got so far.
+        /// Gets the answers the game missed, such as when it closed or lost its connection, in the order of the calls.
+        /// Call it after sign-in at launch. Each function still runs once. A call without an answer is kept for about a
+        /// day. When cancelled, it returns the answers it has.
         /// </summary>
-        /// <exception cref="ToabaException"><see cref="ErrorCodes.NotSignedIn"/> when no player is signed in.</exception>
+        /// <exception cref="ToabaException"><c>not_signed_in</c>: no player is signed in.</exception>
         public async Awaitable<IReadOnlyList<ResumedCall>> ResumeAsync(CancellationToken cancellation = default)
         {
             var player = await players.SignedInPlayerAsync();

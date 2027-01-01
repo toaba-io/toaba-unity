@@ -8,8 +8,7 @@ using Toaba.Http;
 
 namespace Toaba
 {
-    // Downloads files named by their SHA-256 into a store, a few at a time, retrying failures
-    // that can pass.
+    // Downloads files into a store, a few at a time, with retries.
     internal sealed class FileFetch
     {
         const int Rounds = 3;
@@ -20,8 +19,6 @@ namespace Toaba
         readonly Func<StoredFile, string> path;
         readonly Func<string> token;
 
-        /// <param name="path">The API path a file is downloaded from.</param>
-        /// <param name="token">The access token for each request, if any.</param>
         public FileFetch(ApiClient api, HashStore store, Func<StoredFile, string> path, Func<string> token = null)
         {
             this.api = api;
@@ -30,11 +27,7 @@ namespace Toaba
             this.token = token ?? (() => null);
         }
 
-        /// <summary>
-        /// Runs <paramref name="round"/>, numbered from 1, until it returns no error. An error is
-        /// why the list of files it fetched from looks old; after a pause the round asks for a new
-        /// one, and the last round throws it.
-        /// </summary>
+        /// <summary>Repeats the round, which asks for the file list again, while it reports that the list moved on.</summary>
         public async Task<T> InRoundsAsync<T>(
             Func<int, Task<(T Result, ToabaException Moved)>> round, CancellationToken cancellation)
         {
@@ -49,12 +42,8 @@ namespace Toaba
             }
         }
 
-        /// <summary>
-        /// Downloads the files. Returns null when they all match their hash, or why their list looks
-        /// old: a file that doesn't match it or is gone means the list moved.
-        /// </summary>
-        /// <param name="done">The bytes of the files already on the device in part.</param>
-        /// <param name="progress">Gets the bytes done and the bytes in all.</param>
+        /// <summary>Returns null when all files match their hash, or an error when the list moved on.</summary>
+        /// <param name="done">The bytes already downloaded in part.</param>
         public async Task<ToabaException> FetchAsync(
             IReadOnlyList<StoredFile> files, long done, Action<long, long> progress, CancellationToken cancellation)
         {
@@ -97,8 +86,7 @@ namespace Toaba
             return moved;
         }
 
-        // Returns null when the file's bytes match its hash, or why its list looks old. The bytes
-        // are stored under the hash they have, so a file of the list it moved to isn't downloaded twice.
+        // Stores the bytes under the hash they have, so a file of the newer list isn't downloaded twice.
         async Task<ToabaException> FetchFileAsync(StoredFile file, Action<long> add, CancellationToken cancellation)
         {
             // In the browser a download can't resume, so a part is only kept whole.
@@ -142,7 +130,7 @@ namespace Toaba
             }
         }
 
-        // An error with one of Toaba's codes, such as not_found, is final.
+        // Other errors with a code of Toaba's, such as not_found, are final.
         internal static bool CanRetry(ToabaException error) =>
             error.Code == ErrorCodes.NetworkError || error.Code == ErrorCodes.UnexpectedResponse
             || error.Status == 408 || error.Status == 429 || error.Status >= 500;

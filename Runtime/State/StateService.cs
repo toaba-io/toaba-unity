@@ -69,15 +69,11 @@ namespace Toaba
         }
 
         /// <summary>
-        /// Loads the signed-in player's collectibles, counters and records. Call it once, after sign-in at launch:
-        /// from then on a function call returns once the game holds what it changed, gifts from
-        /// campaigns show as they arrive, the state catches up with changes made elsewhere when the
-        /// app returns to the foreground, and the state of a player who signs in next is loaded in
-        /// place of the last one's. Awaiting it after a sign-in joins a load under way and throws its
-        /// error.
+        /// Loads the signed-in player's state. Call it once, after sign-in at launch. Calling it again joins a load in
+        /// progress and throws its error, such as the one that starts when another player signs in.
         /// </summary>
         /// <exception cref="ToabaException">
-        /// <c>network_error</c> when the state couldn't be read; <see cref="ErrorCodes.NotSignedIn"/> when no player is signed in.
+        /// <c>network_error</c>: the state couldn't be read. <c>not_signed_in</c>: no player is signed in.
         /// </exception>
         public async Awaitable LoadAsync(CancellationToken cancellation = default) => await loading.RunAsync(cancellation);
 
@@ -86,10 +82,10 @@ namespace Toaba
                 ? CatchUpOrWarnAsync(() => CatchUpAsync(player, parsed, Named(changed)))
                 : Task.CompletedTask;
 
-        /// <summary>Takes in what changed outside this game's calls, once a load under way is done.</summary>
+        /// <summary>Reads changes made outside this game, after a load in progress.</summary>
         internal Task CatchUpAsync() => CatchUpOrWarnAsync(ReadChangesAsync);
 
-        /// <summary>Takes in what a purchase changed, or reads it when that isn't known or other changes are missing.</summary>
+        /// <summary>Applies what a purchase changed, or reads the state when that is unknown or skips a revision.</summary>
         internal async Task ChangedAsync(string player, ChangedState changed)
         {
             if (changed == null || snapshot?.Player != player)
@@ -100,7 +96,7 @@ namespace Toaba
                 await CatchUpAsync(player, changed.Revision);
         }
 
-        /// <summary>The lists a function says it changed; null when it names none, or one this SDK doesn't know.</summary>
+        /// <summary>The changed lists, or null when any may have changed.</summary>
         internal static string[] Named(string changed) =>
             changed?.Split(',').Select(name => name.Trim()).ToArray() is { } names && names.All(Lists.Contains) ? names : null;
 

@@ -2,7 +2,7 @@
   "name": "io.toaba.sdk",
   "version": "0.12.0",
   "displayName": "Toaba",
-  "description": "The Unity SDK for Toaba, the platform for live games: player sign-in, server time, game data, functions, the player's state, content downloads and Addressables.",
+  "description": "The Unity SDK for Toaba, the platform for live games: player sign-in, game data, player state, offers, functions, server time, content downloads and Addressables.",
   "unity": "6000.0",
   "documentationUrl": "https://docs.toaba.io",
   "changelogUrl": "https://github.com/toaba-io/toaba-unity/blob/main/CHANGELOG.md",

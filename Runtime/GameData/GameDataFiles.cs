@@ -7,7 +7,6 @@ using UnityEngine.Scripting;
 
 namespace Toaba
 {
-    // A channel, as Toaba answers it: the bookmark it serves.
     [Preserve]
     internal sealed class GameDataChannel
     {
@@ -22,7 +21,6 @@ namespace Toaba
         }
     }
 
-    // What a bookmark serves, as Toaba answers it.
     [Preserve]
     internal sealed class GameDataBookmark
     {
@@ -31,7 +29,6 @@ namespace Toaba
         public StoredFile Manifest;
     }
 
-    // A deploy's manifest file: the parts of each template's instances.
     [Preserve]
     internal sealed class GameDataManifest
     {
@@ -65,7 +62,6 @@ namespace Toaba
             return valid ? manifest : throw Unreadable();
         }
 
-        /// <summary>Refuses the files of a format this SDK can't read.</summary>
         public static void RequireFormat(long? format)
         {
             if (format != KnownFormat)
@@ -89,7 +85,7 @@ namespace Toaba
         public int Part;
     }
 
-    // A deploy on the device: the channel and bookmark it came from, and its manifest.
+    // A deploy on the device.
     [Preserve]
     internal sealed class GameDataRecord
     {
@@ -97,15 +93,14 @@ namespace Toaba
         public string Bookmark;
         public StoredFile ManifestFile;
 
-        /// <summary>The manifest, once read.</summary>
+        /// <summary>Null until read.</summary>
         [JsonIgnore]
         public GameDataManifest Manifest;
 
-        /// <summary>The hashes of the deploy's files; only the manifest file's until the manifest is read.</summary>
+        /// <summary>Only the manifest file's until the manifest is read.</summary>
         public IEnumerable<string> Hashes() =>
             Manifest == null ? new[] { ManifestFile.Sha256 } : Manifest.Parts().Prepend(ManifestFile).Select(file => file.Sha256);
 
-        /// <summary>The same deploy under another channel and bookmark.</summary>
         public GameDataRecord Relabeled(string channel, string bookmark) =>
             new GameDataRecord { Channel = channel, Bookmark = bookmark, ManifestFile = ManifestFile, Manifest = Manifest };
     }

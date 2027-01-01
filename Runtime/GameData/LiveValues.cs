@@ -7,7 +7,6 @@ using UnityEngine.Scripting;
 
 namespace Toaba
 {
-    // What live campaigns change for a player, as Toaba answers it.
     [Preserve]
     internal sealed class LiveValues
     {
@@ -17,10 +16,9 @@ namespace Toaba
 
         public LiveValue[] Overrides = Array.Empty<LiveValue>();
 
-        /// <summary>The instances campaigns made live.</summary>
         public GivenInstance[] Instances = Array.Empty<GivenInstance>();
 
-        /// <summary>Those that ended and that the player can still claim from. None is live too.</summary>
+        /// <summary>Ended, but still to claim from. Never also in <see cref="Instances"/>.</summary>
         public GivenInstance[] ClaimableInstances = Array.Empty<GivenInstance>();
 
         public string Version;
@@ -28,10 +26,10 @@ namespace Toaba
         /// <summary>When a campaign next starts or ends, or null.</summary>
         public DateTimeOffset? ExpireTime;
 
-        /// <summary>The gifts and counter resets that weren't in the player's state yet.</summary>
+        /// <summary>Gifts and counter resets on their way to the player's state.</summary>
         public string[] PendingEvents = Array.Empty<string>();
 
-        /// <summary>The player they are for; null when signed out.</summary>
+        /// <summary>Null when signed out.</summary>
         [JsonIgnore]
         public string Player;
 
@@ -49,13 +47,13 @@ namespace Toaba
             return live;
         }
 
-        /// <summary>Whether both change the same things, whatever their version.</summary>
+        /// <summary>Compares the content and ignores the version.</summary>
         public bool Same(LiveValues other) => Text == other.Text;
 
         public bool Expired(DateTimeOffset now) => now >= ExpireTime;
     }
 
-    // An instance that is only in campaigns, the key that opens it, and until when the player has it.
+    // An instance only campaigns give. Key decrypts it.
     [Preserve]
     internal sealed class GivenInstance
     {

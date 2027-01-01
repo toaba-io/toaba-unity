@@ -38,10 +38,7 @@ namespace Toaba
             return set;
         }
 
-        /// <summary>
-        /// Gives the token, such as <c>toaba_bkt_...</c>, that reads a private bucket. Every set of
-        /// the bucket sends it from then on; null stops sending it.
-        /// </summary>
+        /// <summary>Sets the token, such as <c>toaba_bkt_...</c>, that reads a private bucket; null removes it.</summary>
         public void SetBucketToken(string environment, string bucket, string token)
         {
             var path = BucketPath(environment, bucket);
@@ -52,8 +49,8 @@ namespace Toaba
         }
 
         /// <summary>
-        /// Removes from the device every set that <see cref="Set"/> hasn't opened since the game
-        /// started, keeping the files the opened sets use. Call it after opening the sets the game uses.
+        /// Deletes the sets <see cref="Set"/> hasn't opened since the game started. Open the sets the game uses
+        /// first.
         /// </summary>
         public async Awaitable RemoveUnusedSetsAsync(CancellationToken cancellation = default)
         {
@@ -62,7 +59,6 @@ namespace Toaba
             await store.InTurn(() => store.EvictAsync(open), cancellation);
         }
 
-        /// <summary>Content is downloaded to files, which a game in the browser keeps in memory.</summary>
         internal static void RequireFiles()
         {
 #if !UNITY_EDITOR && UNITY_WEBGL
@@ -79,7 +75,6 @@ namespace Toaba
                     request.SetRequestHeader("Authorization", "Bearer " + bucket.Value);
         }
 
-        /// <summary>The URL every set's files are under.</summary>
         internal string Url => api.Url(AppPath);
 
         string AppPath => $"/v1/content/apps/{Uri.EscapeDataString(appId)}";

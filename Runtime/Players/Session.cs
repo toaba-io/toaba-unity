@@ -18,7 +18,7 @@ namespace Toaba
         /// <summary>When the access token expires, in Unix seconds.</summary>
         public long ExpiresAt;
 
-        /// <summary>The refresh in flight from this session, shared by its callers. Not saved.</summary>
+        /// <summary>The refresh in progress, shared by its callers. Not saved.</summary>
         internal Task<Session> Refreshing;
 
         string channel;

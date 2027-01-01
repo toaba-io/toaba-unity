@@ -5,9 +5,8 @@ using UnityEngine.ResourceManagement.ResourceProviders;
 namespace Toaba
 {
     /// <summary>
-    /// Loads the bundles under <see cref="ContentPath.Url"/> from Toaba's content on the
-    /// device, downloading and checking a bundle first when it isn't there. Other bundles, and
-    /// every bundle in the browser, load as Addressables loads them.
+    /// Loads Toaba's bundles from the device, downloading them first when needed. Other bundles, and every bundle in the
+    /// browser, load as usual.
     /// </summary>
     [DisplayName("Toaba AssetBundle Provider")]
     public class ToabaBundleProvider : AssetBundleProvider

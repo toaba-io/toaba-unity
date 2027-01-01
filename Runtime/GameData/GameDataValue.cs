@@ -5,8 +5,8 @@ using System.Globalization;
 namespace Toaba
 {
     /// <summary>
-    /// One published value. Each read answers null when the value is absent, and null with a
-    /// warning when it holds another type.
+    /// A value, for generated game data code. Each read gives null when it is absent, and also warns when it has
+    /// another type.
     /// </summary>
     public readonly struct GameDataValue
     {
@@ -26,7 +26,6 @@ namespace Toaba
 
         public bool Absent => value == null;
 
-        /// <summary>The deploy the value belongs to, or null.</summary>
         internal GameDataDeploy Deploy => row?.Deploy;
 
         public string Text() => value is string text ? text : Mismatch<string>("a text");
@@ -35,7 +34,7 @@ namespace Toaba
             ? (int)number
             : Mismatch<int?>("a 32-bit integer");
 
-        /// <summary>An integer reads as a decimal.</summary>
+        /// <summary>Also reads an integer.</summary>
         public double? Decimal() => value switch
         {
             double number => number,
@@ -45,7 +44,7 @@ namespace Toaba
 
         public bool? Boolean() => value is bool boolean ? boolean : Mismatch<bool?>("a boolean");
 
-        /// <summary>A date and time in RFC 3339, as UTC.</summary>
+        /// <summary>An RFC 3339 date and time, in UTC.</summary>
         public DateTime? Time() =>
             value is string text && DateTimeOffset.TryParseExact(
                 text, TimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time)
@@ -57,7 +56,7 @@ namespace Toaba
             ? TimeSpan.FromTicks(seconds * TimeSpan.TicksPerSecond)
             : Mismatch<TimeSpan?>("a duration");
 
-        /// <summary>A value set's value, as its ID.</summary>
+        /// <summary>The ID of a value set's value.</summary>
         public string Choice() => value is string id ? id : Mismatch<string>("a value set's value");
 
         /// <summary>The number of the instance referred to.</summary>
@@ -65,7 +64,7 @@ namespace Toaba
 
         public GameDataRow Component() => value is GameDataRow component ? component : Mismatch<GameDataRow>("a component");
 
-        /// <summary>The list's values, empty when absent; never null.</summary>
+        /// <summary>The list's values; empty when absent.</summary>
         public IReadOnlyList<GameDataValue> List()
         {
             if (!(value is object[] items))

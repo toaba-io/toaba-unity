@@ -23,27 +23,25 @@ namespace Toaba
         public event Action Synced;
 
         /// <summary>
-        /// Raised on resume or at a sync when the device clock moved by more than 5 seconds
-        /// against real time since the last check, with how far: positive when moved forward. On
-        /// consoles, where real time may not count a suspension, a resume can read as a jump forward.
+        /// Raised on resume or at a sync when the device clock jumped by more than 5 seconds; positive is forward. On
+        /// consoles a resume can look like a jump forward.
         /// </summary>
         public event Action<TimeSpan> DeviceClockChanged;
 
         /// <summary>
-        /// False before the first sync, and from a resume that found the device clock moved until
-        /// the next sync lands.
+        /// False before the first sync, and after a resume that found the device clock moved, until the next sync.
         /// </summary>
         public bool IsSynced { get; private set; }
 
         /// <summary>How far the device clock was ahead of Toaba's at the last sync; null before it.</summary>
         public TimeSpan? DeviceSkew { get; private set; }
 
-        /// <summary>The UTC offset the game's days follow, set in the dashboard. Zero until the first sync.</summary>
+        /// <summary>The UTC offset of the game's days, set in the dashboard; zero until the first sync.</summary>
         public TimeSpan UtcOffset { get; internal set; }
 
         /// <summary>
-        /// For display: Toaba's time, or the device clock before the first sync. For anything a
-        /// player gains from, use <see cref="TryGetUtcNow"/>.
+        /// Toaba's time, or the device's before the first sync. Use it for display only, and <see cref="TryGetUtcNow"/> for
+        /// anything a player gains from.
         /// </summary>
         public DateTimeOffset UtcNow => ServerNow ?? device().ToUniversalTime();
 
@@ -62,7 +60,7 @@ namespace Toaba
             realtimeMark = api.Realtime;
         }
 
-        /// <summary>Toaba's time, from the last sync and the real time since. False until synced.</summary>
+        /// <summary>Toaba's time. False while <see cref="IsSynced"/> is.</summary>
         public bool TryGetUtcNow(out DateTimeOffset now)
         {
             now = default;
@@ -73,8 +71,7 @@ namespace Toaba
         }
 
         /// <summary>
-        /// Syncs the clock and the <see cref="StatusService"/>, joining the sync in flight, if any.
-        /// Cancelling ends the wait, and the sync goes on.
+        /// Syncs the clock and the app's status, or joins the sync in progress. Cancelling only stops the waiting.
         /// </summary>
         public Awaitable SyncAsync(CancellationToken cancellation = default) => status.SyncAsync(cancellation);
 
@@ -111,8 +108,7 @@ namespace Toaba
             return left > TimeSpan.Zero ? left : TimeSpan.Zero;
         }
 
-        // sent and received are in ApiClient.Realtime seconds. A slow answer could put the clock off
-        // by up to half its round trip, so it's skipped.
+        // In ApiClient.Realtime seconds. A slow answer is skipped: it could be off by half its round trip.
         internal void Set(DateTimeOffset serverTime, double sent, double received)
         {
             if (received - sent > MaxRoundTripSeconds)
@@ -128,7 +124,7 @@ namespace Toaba
             Events.Raise(Synced);
         }
 
-        // A moved device clock may hide time real time didn't count, so wait for a sync.
+        // A moved device clock can hide a suspension that real time didn't count, so wait for a sync.
         internal void Resume()
         {
             if (CheckDeviceClock(device(), api.Realtime))

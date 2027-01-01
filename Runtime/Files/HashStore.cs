@@ -12,8 +12,7 @@ using UnityEngine.Scripting;
 
 namespace Toaba
 {
-    // Files named by their SHA-256, so sets share them, and each set's records: the hashes it
-    // keeps and its owner's data. A file downloaded in part ends in ".part".
+    // Files named by their SHA-256, shared by sets. A set's record lists the files it keeps.
     internal sealed class HashStore
     {
         public const int ParallelDownloads = 8;
@@ -44,7 +43,7 @@ namespace Toaba
 
         string Current(string set) => Path.Combine(sets, set + ".json");
 
-        // The newest record a set is downloading for, which keeps its files from eviction.
+        // The record of a download, which keeps its files from eviction.
         string Pending(string set) => Path.Combine(sets, set + ".pending.json");
 
         public bool Has(StoredFile file)
@@ -53,7 +52,6 @@ namespace Toaba
             return stored.Exists && stored.Length == file.SizeBytes;
         }
 
-        /// <summary>The bytes of the file that a download left, to resume after.</summary>
         public long PartLength(StoredFile file)
         {
             var part = new FileInfo(Part(file.Sha256));
@@ -68,14 +66,14 @@ namespace Toaba
 
         public void ClearPart(string sha256) => File.Delete(Part(sha256));
 
-        /// <summary>The files to download, one for each hash, and the bytes of them already here.</summary>
+        /// <summary>One file for each hash, and the bytes of them already downloaded in part.</summary>
         public Task<(List<StoredFile> Files, long PartBytes)> MissingAsync(IEnumerable<StoredFile> wanted) => Threads.Run(() =>
         {
             var missing = wanted.GroupBy(file => file.Sha256).Select(same => same.First()).Where(file => !Has(file)).ToList();
             return (missing, missing.Sum(PartLength));
         });
 
-        /// <summary>Stores a downloaded part under the hash its bytes have, and returns that hash.</summary>
+        /// <summary>Stores a part under the hash of its bytes, and returns that hash.</summary>
         public Task<string> KeepAsync(string sha256) => Threads.RunAsync(async () =>
         {
             var part = Part(sha256);
@@ -84,10 +82,7 @@ namespace Toaba
             return actual;
         });
 
-        /// <summary>
-        /// Deletes the stored files whose bytes don't have their hash. A file is checked by its
-        /// size alone before a download, so a damaged one would otherwise be kept for good.
-        /// </summary>
+        /// <summary>Needed because <see cref="Has"/> checks only the size.</summary>
         public Task DeleteDamagedAsync(IEnumerable<string> hashes) => Threads.RunAsync(async () =>
         {
             foreach (var sha256 in hashes.Distinct())
@@ -99,10 +94,7 @@ namespace Toaba
             Flush();
         });
 
-        /// <summary>
-        /// Marks a set as opened now, which keeps it for <see cref="SetLifetime"/>, and returns the data
-        /// of its current and pending records; null for a record that's missing or unreadable.
-        /// </summary>
+        /// <summary>Also renews the set's <see cref="SetLifetime"/>. A record is null when missing or unreadable.</summary>
         public (T Current, T Pending) Open<T>(string set) where T : class
         {
             foreach (var record in new[] { Current(set), Pending(set) })
@@ -111,7 +103,6 @@ namespace Toaba
             return (Load<T>(set, pending: false), Load<T>(set, pending: true));
         }
 
-        /// <inheritdoc cref="Open{T}"/>
         public Task<(T Current, T Pending)> OpenAsync<T>(string set) where T : class => Threads.Run(() => Open<T>(set));
 
         T Load<T>(string set, bool pending) where T : class =>
@@ -119,7 +110,6 @@ namespace Toaba
                 ? record.Data
                 : null;
 
-        /// <summary>Saves the record of a download, whose files it keeps from eviction.</summary>
         public Task SavePendingAsync<T>(string set, IEnumerable<string> hashes, T data) => Threads.Run(() =>
         {
             lock (recordLock)
@@ -127,10 +117,7 @@ namespace Toaba
             Flush();
         });
 
-        /// <summary>
-        /// Makes a record the set's current one, in place of the pending one, then deletes the files
-        /// no set's record keeps.
-        /// </summary>
+        /// <summary>Makes a record the current one, drops the pending one and evicts unused files.</summary>
         public async Task SwitchAsync<T>(string set, IEnumerable<string> hashes, T data)
         {
             await Threads.Run(() =>
@@ -161,13 +148,10 @@ namespace Toaba
             Flush();
         });
 
-        /// <summary>Keeps a file from eviction until the game closes, whatever the records say.</summary>
+        /// <summary>Keeps a file from eviction until the game closes.</summary>
         public void Hold(string sha256) => held.Add(sha256);
 
-        /// <summary>
-        /// Runs a download of a file once no other download of it is running, so two downloads
-        /// never write the same part.
-        /// </summary>
+        /// <summary>Keeps two downloads from writing the same part.</summary>
         public async Task<T> OneAtATime<T>(string sha256, Func<Task<T>> download)
         {
             while (downloading.TryGetValue(sha256, out var other))
@@ -185,8 +169,8 @@ namespace Toaba
         }
 
         /// <summary>
-        /// Forgets the sets not in <paramref name="open"/> or, without it, those not opened for
-        /// <see cref="SetLifetime"/>, then deletes every file no set's record keeps.
+        /// Forgets the sets outside <paramref name="open"/>, or those past their <see cref="SetLifetime"/> when it is null,
+        /// and deletes the files no set keeps.
         /// </summary>
         public Task EvictAsync(ICollection<string> open = null)
         {
@@ -222,10 +206,7 @@ namespace Toaba
                     ErrorCodes.DiskFull, $"The download needs {bytes} bytes and the device has {free} free.");
         }
 
-        /// <summary>
-        /// Runs <paramref name="work"/> once the store's other turns are done, so none of them
-        /// changes its records meanwhile.
-        /// </summary>
+        /// <summary>Runs one piece of work at a time, so the records don't change under it.</summary>
         public async Task<T> InTurn<T>(Func<Task<T>> work, CancellationToken cancellation)
         {
             await turn.WaitAsync(cancellation);
@@ -249,7 +230,6 @@ namespace Toaba
             return true;
         }, cancellation);
 
-        /// <summary>Runs a single file's download, at most <see cref="ParallelDownloads"/> of them at once.</summary>
         public async Task<T> FewAtATime<T>(Func<Task<T>> download, CancellationToken cancellation)
         {
             await singleFiles.WaitAsync(cancellation);
@@ -263,7 +243,7 @@ namespace Toaba
             }
         }
 
-        /// <summary>Runs <paramref name="work"/> and reports a file error as Toaba's.</summary>
+        /// <summary>Turns file errors into a ToabaException.</summary>
         public async Task<T> Guarded<T>(Func<Task<T>> work)
         {
             try
@@ -284,7 +264,6 @@ namespace Toaba
             Directory.CreateDirectory(sets);
         }
 
-        // In the browser the hash is taken in slices, a frame apart.
         static async Task<string> HashAsync(string file)
         {
             using var stream = File.OpenRead(file);
@@ -306,7 +285,6 @@ namespace Toaba
         static void Write<T>(string file, IEnumerable<string> hashes, T data) =>
             File.WriteAllText(file, Json.Serialize(new SetRecord<T> { Format = RecordFormat, Files = hashes.ToArray(), Data = data }));
 
-        // A record of this format, or null.
         static T Read<T>(string file) where T : SetFiles
         {
             try
@@ -320,7 +298,7 @@ namespace Toaba
             }
         }
 
-        // A file in use can't be deleted, as a loaded bundle's can't on Windows. A later eviction deletes it.
+        // Windows can't delete a loaded bundle's file. A later eviction does.
         static void TryDelete(string file)
         {
             try
@@ -338,7 +316,7 @@ namespace Toaba
             File.Move(from, to);
         }
 
-        // In the browser, files reach IndexedDB once the file system is synced.
+        // The browser saves files only when the file system is synced.
         static void Flush()
         {
 #if !UNITY_EDITOR && UNITY_WEBGL

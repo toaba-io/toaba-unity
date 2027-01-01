@@ -1,6 +1,6 @@
 namespace Toaba
 {
-    /// <summary>An instance players buy, implemented by generated game data code.</summary>
+    /// <summary>An offer players buy. Generated game data code implements it.</summary>
     public interface IOffer : IGameDataDocument
     {
         OfferPrice Price { get; }
@@ -12,7 +12,7 @@ namespace Toaba
         OfferLimit Limit { get; }
     }
 
-    /// <summary>What a player gives up for an offer: nothing, or some collectibles.</summary>
+    /// <summary>What an offer costs: nothing, or some collectibles.</summary>
     public sealed class OfferPrice
     {
         readonly Collectibles collectibles;
@@ -27,14 +27,14 @@ namespace Toaba
 
         internal bool IsSupported => IsFree || collectibles.Count > 0;
 
-        /// <summary>The collectibles the offer costs, empty when it's free.</summary>
-        /// <exception cref="ToabaException"><c>price_unsupported</c> when this version can't read the price.</exception>
+        /// <summary>The collectibles it costs; empty when free.</summary>
+        /// <exception cref="ToabaException"><c>price_unsupported</c> when this version of the SDK can't read the price.</exception>
         public Collectibles Collectibles => IsSupported
             ? collectibles
             : throw new ToabaException(ErrorCodes.PriceUnsupported,
                 "The offer's price isn't supported by this version of the Toaba SDK. Update the package.");
 
-        /// <summary>The price the value holds.</summary>
+        /// <summary>Reads a price, for generated game data code.</summary>
         public static OfferPrice Of(GameDataValue value)
         {
             var price = value.Component() ?? GameDataRow.Empty;
@@ -56,7 +56,7 @@ namespace Toaba
 
         public OfferPeriod Per { get; }
 
-        /// <summary>The limit the value holds, or null when it is absent.</summary>
+        /// <summary>Reads a limit, for generated game data code; null when there is none.</summary>
         public static OfferLimit Of(GameDataValue value) => value.Component() is { } limit
             ? new OfferLimit(limit.Required("count").Integer() ?? 0, Period(limit.Required("per").Text()))
             : null;
@@ -72,7 +72,7 @@ namespace Toaba
         };
     }
 
-    /// <summary>What an offer's limit is counted per, 0 for a period this version can't read.</summary>
+    /// <summary>What an offer's limit counts over; 0 when this version of the SDK can't read it.</summary>
     public enum OfferPeriod
     {
         Ever = 1,

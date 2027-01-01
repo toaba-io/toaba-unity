@@ -5,14 +5,13 @@ using UnityEngine;
 
 namespace Toaba
 {
-    // Values kept as JSON in the device's secure store.
     internal sealed class SavedValues
     {
         readonly ISecureStore store;
 
         public SavedValues(ISecureStore store) => this.store = store;
 
-        /// <summary>The value saved under the key, or null when there's none or it can't be read.</summary>
+        /// <summary>Null when there is no value or it can't be read.</summary>
         public T Load<T>(string key) where T : class
         {
             string saved = null;
@@ -34,7 +33,7 @@ namespace Toaba
 
         public void Forget(string key) => UseStore("delete", () => store.Delete(key));
 
-        // A failing store mustn't fail the call: what is in memory still works until the game quits.
+        // A failing store doesn't fail the call: the value in memory works until the game closes.
         static void UseStore(string action, Action use)
         {
             try

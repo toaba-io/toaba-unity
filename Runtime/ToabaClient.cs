@@ -5,9 +5,9 @@ using UnityEngine;
 namespace Toaba
 {
     /// <summary>
-    /// One Toaba app. The static services use the app set in Project Settings → Toaba, and game
-    /// data and player state always follow that app. A client created for another app serves its
-    /// Players, Functions, Status, Clock and Content.
+    /// One Toaba app. The static classes use the app set in Project Settings → Toaba. Create a client for another
+    /// app's Players, Functions, Status, Clock and Content; game data, player state and offers are only for the app in
+    /// the settings.
     /// </summary>
     public sealed class ToabaClient
     {
@@ -30,7 +30,7 @@ namespace Toaba
         /// <summary>The app's player on this device.</summary>
         public PlayersService Players { get; }
 
-        /// <summary>Created on first use of it or <see cref="Clock"/>, which starts the first sync.</summary>
+        /// <summary>The app's status. The first use of it or <see cref="Clock"/> starts syncing.</summary>
         public StatusService Status => status ??= new StatusService(AppId, api, lifecycle: lifecycle);
 
         /// <summary>The app's time from Toaba, synced with <see cref="Status"/>.</summary>
@@ -43,7 +43,6 @@ namespace Toaba
             internal set => content = value;
         }
 
-        /// <summary>Created on first use, for the player's channel.</summary>
         internal GameDataService GameData
         {
             get => gameData ?? (GameData = new GameDataService(AppId, api, Players, Clock, lifecycle: lifecycle));
@@ -97,7 +96,6 @@ namespace Toaba
             set => shared = value;
         }
 
-        /// <summary>Whether the app's ID and key are entered, so <see cref="Shared"/> can be used.</summary>
         internal static bool IsSetUp => shared != null || HasKeys(ToabaSettings.Load());
 
         static ToabaClient FromSettings()
@@ -115,8 +113,7 @@ namespace Toaba
         internal static string Required(string value, string name) =>
             string.IsNullOrWhiteSpace(value) ? throw new ArgumentException($"{name} is required.", name) : value.Trim();
 
-        // Statics survive entering Play Mode when domain reload is off. GameDataSchema is left
-        // alone: generated code registers at this same stage, in no set order.
+        // Statics survive entering Play Mode when domain reload is off.
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetShared() => shared = null;
     }

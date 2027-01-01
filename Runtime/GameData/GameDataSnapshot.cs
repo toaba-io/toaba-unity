@@ -4,11 +4,9 @@ using System.Linq;
 
 namespace Toaba
 {
-    // One deploy's typed objects, read through the types registered when it was read. It never
-    // changes once read, and holds no rows.
+    // One deploy's typed objects. Immutable once read.
     internal sealed class GameDataSnapshot
     {
-        /// <summary>The deploy's record, with its manifest read.</summary>
         public GameDataRecord Record { get; }
 
         public string Channel => Record.Channel;
@@ -19,7 +17,6 @@ namespace Toaba
 
         public GameDataDeploy Deploy { get; }
 
-        /// <param name="deploy">The deploy read, which holds the registered types' tables.</param>
         public GameDataSnapshot(GameDataRecord record, GameDataDeploy deploy)
         {
             Record = record;
@@ -42,45 +39,42 @@ namespace Toaba
         public GameDataSingletonTable<T> Singleton<T>() where T : GameDataSingleton => (GameDataSingletonTable<T>)Deploy.Registered(typeof(T));
     }
 
-    // A template's instances, read into its registered type.
     internal abstract class GameDataTable
     {
         protected GameDataTable(GameDataType type) => Type = type;
 
         public GameDataType Type { get; }
 
-        /// <summary>Makes room for the template's instances, before they are added.</summary>
         public virtual void Start(int count)
         {
         }
 
-        /// <summary>Reads an instance. Instances come in number order.</summary>
+        /// <summary>Takes instances in number order.</summary>
         public abstract void Add(GameDataRow row);
 
         /// <summary>
-        /// Lists the instances only campaigns give the player, in number order, once the live ones are
-        /// added with the rest. It reads those to claim, which weren't.
+        /// Sets the instances campaigns give, in number order. The live ones were added before; the claimable ones
+        /// are read here.
         /// </summary>
         public virtual void Give(IEnumerable<OpenedInstance> live, IEnumerable<OpenedInstance> claimable)
         {
         }
     }
 
-    // An instance that is only in campaigns, and until when the player has it.
+    // An instance only campaigns give, decrypted.
     internal sealed class OpenedInstance
     {
         public GameDataRow Row;
         public DateTimeOffset? EndTime;
     }
 
-    // A document table, as a reference to an interface reads it.
+    // Lets a Ref to an interface read tables of several types.
     internal interface IGameDataDocuments
     {
         IReadOnlyList<IGameDataDocument> All { get; }
 
         IGameDataDocument Get(long number);
 
-        /// <summary>The document with a number, or null.</summary>
         IGameDataDocument Search(long number);
     }
 
@@ -101,13 +95,11 @@ namespace Toaba
             All = Array.AsReadOnly(documents);
         }
 
-        /// <summary>The documents in number order.</summary>
         public IReadOnlyList<T> All { get; private set; }
 
-        /// <summary>The documents campaigns made live, in number order.</summary>
         public IReadOnlyList<Live<T>> Live { get; private set; } = Array.Empty<Live<T>>();
 
-        /// <summary>The documents the player can still claim from, in number order. <see cref="All"/> has none of them.</summary>
+        /// <summary>Ended, but still to claim from. <see cref="All"/> leaves them out.</summary>
         public IReadOnlyList<Live<T>> Claimable { get; private set; } = Array.Empty<Live<T>>();
 
         public override void Start(int count)
@@ -142,7 +134,6 @@ namespace Toaba
         public T Get(long number) => Search(number)
             ?? throw new ToabaException(ErrorCodes.NotFound, $"The game data has no instance {number} of template {Type.Label}.");
 
-        /// <summary>The document with a number, or null.</summary>
         public T Search(long number)
         {
             int low = 0, high = count - 1;
@@ -166,7 +157,6 @@ namespace Toaba
         public T Find(string key) => Lookup(key)
             ?? throw new ToabaException(ErrorCodes.NotFound, $"The game data has no instance of template {Type.Label} with key {key}.");
 
-        /// <summary>The document whose key parameter holds a key, or null.</summary>
         public T Lookup(string key)
         {
             if (keys == null)

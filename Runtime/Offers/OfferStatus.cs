@@ -28,7 +28,10 @@ namespace Toaba
     {
         None,
 
-        /// <summary>The player's state, or what they bought of limited offers, isn't loaded.</summary>
+        /// <summary>
+        /// <see cref="State"/> or the player's purchase counts aren't loaded yet. <see cref="Offers.Changed"/> tells
+        /// when they are.
+        /// </summary>
         NotLoaded,
 
         /// <summary>Its campaign is over, or the game data in use doesn't have it.</summary>

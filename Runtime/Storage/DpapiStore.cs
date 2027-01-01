@@ -6,8 +6,7 @@ using System.Text;
 
 namespace Toaba
 {
-    // Encrypts values to the Windows user with DPAPI, making the calls .NET's ProtectedData makes,
-    // which .NET Standard 2.1 doesn't expose.
+    // Encrypts for the Windows user with DPAPI. .NET Standard 2.1 has no ProtectedData.
     internal sealed class DpapiStore : ISecureStore
     {
         const int UiForbidden = 0x1;

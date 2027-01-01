@@ -1,7 +1,7 @@
 # Toaba for Unity
 
-The Unity SDK for [Toaba](https://toaba.io), the platform for live games: player sign-in,
-server time, game data, functions, the player's state, content downloads and Addressables. It requires Unity 6 or later.
+The Unity SDK for [Toaba](https://toaba.io), the platform for live games: player sign-in, game data, player state,
+offers, functions, server time, content downloads and Addressables. It requires Unity 6 or later.
 
 ## Install
 
@@ -15,13 +15,12 @@ Then open **Tools → Toaba → Open Window**, sign in, and pick your app.
 
 ## Documentation
 
-[docs.toaba.io](https://docs.toaba.io/docs/engines/unity) covers setting up the SDK and each
-feature.
+[docs.toaba.io](https://docs.toaba.io/docs/engines/unity) covers setup and each feature.
 
 ## Development
 
-`TestProject~` is a Unity project that loads the SDK from this folder. Run its tests with
-**Window → General → Test Runner**, or without the Editor:
+`TestProject~` loads the SDK from this folder. Run its tests in **Window → General → Test Runner**, or from the
+command line:
 
 ```sh
 Unity -batchmode -nographics -projectPath TestProject~ -runTests -testPlatform EditMode \

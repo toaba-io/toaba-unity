@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Toaba
 {
-    // Edited in the Toaba window and Project Settings → Toaba. It lives in a Resources folder so builds include it.
+    // In a Resources folder, so builds include it.
     internal sealed class ToabaSettings : ScriptableObject
     {
         public const string ResourceName = "ToabaSettings";
@@ -17,7 +17,7 @@ namespace Toaba
         public string AppId => appId;
         public string PublishableKey => publishableKey;
 
-        /// <summary>The bookmark the game data code is generated from; the one main serves, which the game reads, when empty.</summary>
+        /// <summary>The bookmark to generate game data code from; empty for the one channel main serves.</summary>
         public string GameDataBookmark => gameDataBookmark;
 
         /// <summary>The namespace of the generated game data code; GameDefinitions when empty.</summary>

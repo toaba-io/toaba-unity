@@ -1,6 +1,6 @@
 namespace Toaba
 {
-    /// <summary>The SDK's name and version, as it reports itself to Toaba.</summary>
+    /// <summary>The SDK's name and version.</summary>
     public static class Sdk
     {
         public const string Name = "toaba-unity";

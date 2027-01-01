@@ -7,7 +7,6 @@ using UnityEngine;
 
 namespace Toaba
 {
-    // The x-toaba-* headers that describe the game on Players requests.
     internal static class ClientContext
     {
         const string InstallIdKey = "toaba.install_id";

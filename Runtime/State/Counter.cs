@@ -2,7 +2,7 @@ using System;
 
 namespace Toaba
 {
-    /// <summary>A player's counter as Toaba stored it.</summary>
+    /// <summary>The value of a player's counter.</summary>
     public readonly struct Counter
     {
         internal Counter(long value, DateTimeOffset? updateTime, DateTimeOffset? expireTime)
@@ -12,13 +12,13 @@ namespace Toaba
             ExpireTime = expireTime;
         }
 
-        /// <summary>The value stored when the counter was last set; 0 when never set and once it has lapsed.</summary>
+        /// <summary>The value; 0 when never set or expired.</summary>
         public long Value { get; }
 
-        /// <summary>When the counter was last set, null when never.</summary>
+        /// <summary>When the counter was last set; null when never.</summary>
         public DateTimeOffset? UpdateTime { get; }
 
-        /// <summary>When <see cref="Value"/> lapses to 0; null when it never does or has lapsed.</summary>
+        /// <summary>When <see cref="Value"/> resets to 0; null when it never does or already has.</summary>
         public DateTimeOffset? ExpireTime { get; }
     }
 }

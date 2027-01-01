@@ -1,15 +1,14 @@
 namespace Toaba
 {
     /// <summary>
-    /// A reference to an instance, resolved in the deploy it was read from, even after the game
-    /// moves to a newer one; one read from a player's record resolves in the game data in use.
-    /// <typeparamref name="T"/> is a document, collectible or offer type, or an interface
-    /// such as <see cref="ICollectible"/> that the instances of several templates implement.
+    /// A reference to an instance. It resolves in the deploy it was read from, even after the game moves to another; one
+    /// from a player's record resolves in the game data in use. <typeparamref name="T"/> can be an interface, such as
+    /// <see cref="ICollectible"/>.
     /// </summary>
     public readonly struct Ref<T> where T : class, IGameDataDocument
     {
-        readonly IGameDataDocuments[] tables; // the table of T, or of each type that implements T
-        readonly GameDataDeploy unregistered; // the deploy, when no registered type is or implements T
+        readonly IGameDataDocuments[] tables; // of T, or of each type that implements it
+        readonly GameDataDeploy unregistered; // the deploy, for the error when T has no tables
 
         Ref(long number, GameDataDeploy deploy)
         {
@@ -18,17 +17,14 @@ namespace Toaba
             unregistered = tables == null ? deploy : null;
         }
 
-        /// <summary>
-        /// The reference the value holds, in the deploy the value belongs to. Its number is 0 when
-        /// the value is absent or holds another type.
-        /// </summary>
+        /// <summary>Reads a reference, for generated game data code.</summary>
         public static Ref<T> Of(GameDataValue value) => new Ref<T>(value.Reference() ?? 0, value.Deploy);
 
-        /// <summary>The number of the instance referred to; 0 for none.</summary>
+        /// <summary>The instance's number; 0 for an empty reference.</summary>
         public long Number { get; }
 
         /// <summary>The instance referred to.</summary>
-        /// <exception cref="ToabaException"><c>not_found</c> when the number is 0 or the deploy has no such instance of <typeparamref name="T"/>.</exception>
+        /// <exception cref="ToabaException"><c>not_found</c> when the reference is empty or its instance is gone.</exception>
         public T Value
         {
             get

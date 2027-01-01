@@ -13,21 +13,21 @@ namespace Toaba
     {
         static readonly string[] ReturnParameters = { "code", "error", "error_code", "error_description", "flow_id" };
 
-        // Read at startup, before a profile is picked, so it isn't per profile. Profiles can't contain dots.
+        // Not per profile: it is read before a profile is picked. Profile names have no dots.
         const string BrowserKey = "browser.pkce";
 
         /// <summary>
-        /// Signs in on the provider's page: the system browser on desktop, or this page on WebGL,
-        /// which finishes when it loads again (see <see cref="ReadyAsync"/>).
+        /// Signs in on the provider's page, in the system browser. On WebGL the game's page navigates there, and
+        /// <see cref="ReadyAsync"/> finishes the sign-in when it loads again.
         /// </summary>
+        /// <exception cref="InvalidOperationException">A player is already signed in.</exception>
         public Awaitable<EmailVerification> SignInWithBrowserAsync(string provider, CancellationToken cancellation = default) =>
             BrowserAsync(provider, linking: false, cancellation);
 
         /// <summary>
-        /// Adds an account to the signed-in player through the provider's page. The player keeps their
-        /// ID and progress.
+        /// Adds an account to the signed-in player on the provider's page. The player keeps their ID and progress.
         /// </summary>
-        /// <exception cref="ToabaException"><see cref="ErrorCodes.NotSignedIn"/> when no player is signed in.</exception>
+        /// <exception cref="ToabaException"><c>not_signed_in</c>: no player is signed in.</exception>
         public Awaitable<EmailVerification> LinkWithBrowserAsync(string provider, CancellationToken cancellation = default) =>
             BrowserAsync(provider, linking: true, cancellation);
 
@@ -50,7 +50,7 @@ namespace Toaba
             return await FinishInBrowserAsync(await callback.WaitAsync(cancellation), verifier, linking, cancellation);
         }
 
-        // ReadyAsync throws the failure.
+        // Returns the failure for ReadyAsync to throw.
         async Task<Exception> BrowserReturnAsync()
         {
             var page = browser.PageUrl;
@@ -107,7 +107,6 @@ namespace Toaba
             return (await SendAuthorizedAsync("GET", path, null, cancellation)).Data<AuthorizeUrl>().Url;
         }
 
-        // PKCE: only this verifier can trade the code for tokens.
         async Awaitable<EmailVerification> FinishInBrowserAsync(
             NameValueCollection result, string verifier, bool linking, CancellationToken cancellation)
         {

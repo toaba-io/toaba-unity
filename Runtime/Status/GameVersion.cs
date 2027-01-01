@@ -7,7 +7,7 @@ namespace Toaba
     {
         static readonly Regex LeadingNumbers = new Regex("^[vV]?([0-9]+(\\.[0-9]+)*)");
 
-        // Leading numbers after an optional "v"; a missing one is 0. A version with none is never below.
+        // Compares the leading numbers, after an optional "v". A version without any is never below.
         public static bool IsBelow(string version, string minimum)
         {
             var current = Numbers(version);

@@ -1,9 +1,9 @@
 namespace Toaba
 {
-    /// <summary>How far a download is, over the files it has to fetch.</summary>
+    /// <summary>The progress of a download.</summary>
     public readonly struct ContentProgress
     {
-        /// <summary>The bytes on the device, counting those a resumed download started with.</summary>
+        /// <summary>The bytes downloaded, including those from before a resume.</summary>
         public long BytesDone { get; }
 
         public long BytesTotal { get; }

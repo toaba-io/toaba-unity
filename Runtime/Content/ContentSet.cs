@@ -8,8 +8,8 @@ using UnityEngine;
 namespace Toaba
 {
     /// <summary>
-    /// The files of one tag of a content bucket. The device keeps the last release it downloaded
-    /// in full, and moves to the tag's newer release when <see cref="DownloadAsync"/> completes.
+    /// The files of a bucket's tag. The device keeps the last release it downloaded in full, until
+    /// <see cref="DownloadAsync"/> completes a newer one.
     /// </summary>
     public sealed class ContentSet
     {
@@ -19,13 +19,12 @@ namespace Toaba
         readonly string tagPath;
         readonly Func<string> token;
         readonly SharedTask refreshing;
-        Manifest current; // the downloaded release's
+        Manifest current; // of the downloaded release
         Manifest latest; // the newest seen
         Manifest pending; // the one on disk as pending
 
         internal string Key { get; }
 
-        /// <summary>The URL that a file's path is added to.</summary>
         internal string FilesUrl => api.Url(tagPath + "/files");
 
         internal ContentSet(ApiClient api, HashStore store, string tagPath, Func<string> token)
@@ -44,16 +43,12 @@ namespace Toaba
         }
 
         /// <summary>
-        /// The URL of a file in the tag's release, for loading it without downloading it first, as
-        /// a game in the browser does. A private bucket's file also needs the header
-        /// <c>Authorization: Bearer</c> with the bucket's token.
+        /// The URL of a file, for loading it without a download, as games in the browser do. A private bucket's file also
+        /// needs the header <c>Authorization: Bearer</c> with the bucket's token.
         /// </summary>
         public string GetUrl(string path) => api.BrowserUrl(FilePath(path), Array.Empty<(string, string)>());
 
-        /// <summary>
-        /// Where a file of the downloaded release is on the device. False when the file isn't in
-        /// that release or isn't downloaded.
-        /// </summary>
+        /// <summary>The path on the device of a file of the downloaded release. False when it isn't there.</summary>
         public bool TryGetLocalPath(string path, out string localPath)
         {
             ContentService.RequireFiles();
@@ -63,8 +58,8 @@ namespace Toaba
         }
 
         /// <summary>
-        /// As <see cref="TryGetLocalPath"/>, and also finds a file that <see cref="GetLocalPathAsync"/>
-        /// downloaded from a newer release. The file is kept from eviction until the game closes.
+        /// Also finds files <see cref="GetLocalPathAsync"/> got from a newer release, and keeps them until the game
+        /// closes.
         /// </summary>
         internal bool TryHoldLocalPath(string path, out string localPath)
         {
@@ -80,10 +75,10 @@ namespace Toaba
             manifest?.Find(path) is { } entry && store.Has(entry) ? entry : null;
 
         /// <summary>
-        /// Where a file is on the device, downloading and checking it first when it isn't there.
-        /// The file comes from the newest release the set knows, and Toaba is asked for the tag's
-        /// release when that one doesn't have the path. The set stays on the release it has.
+        /// The path of a file on the device, after downloading it when needed. It comes from the newest release known, and
+        /// the set stays on its own release.
         /// </summary>
+        /// <exception cref="ToabaException"><c>not_found</c>: the release has no such file.</exception>
         public async Awaitable<string> GetLocalPathAsync(
             string path, IProgress<ContentProgress> progress = null, CancellationToken cancellation = default)
         {
@@ -91,7 +86,7 @@ namespace Toaba
             return await store.Guarded(() => DownloadFileAsync(path, progress, cancellation));
         }
 
-        /// <summary>Asks Toaba for the tag's release and compares it with the files on the device.</summary>
+        /// <summary>What the tag's release holds and how much of it is still to download.</summary>
         /// <param name="pathPrefix">Counts only the paths that start with it.</param>
         public async Awaitable<ContentUpdate> CheckAsync(string pathPrefix = null, CancellationToken cancellation = default)
         {
@@ -106,12 +101,11 @@ namespace Toaba
         }
 
         /// <summary>
-        /// Downloads the files of the tag's release that aren't on the device, checks each against
-        /// its SHA-256, and moves the set to that release.
+        /// Downloads the files missing from the device, checks them, and moves the set to the tag's release.
         /// </summary>
         /// <param name="pathPrefix">
-        /// Downloads only the paths that start with it. The set still moves to the new release, so
-        /// files outside the prefix that changed in it are missing until they're downloaded too.
+        /// Downloads only the paths that start with it. The set still moves, so changed files outside it are missing until
+        /// they are downloaded too.
         /// </param>
         public async Awaitable DownloadAsync(
             IProgress<ContentProgress> progress = null, string pathPrefix = null, CancellationToken cancellation = default)
@@ -120,14 +114,14 @@ namespace Toaba
             await store.InTurn(() => DownloadInTurnAsync(progress, pathPrefix, cancellation), cancellation);
         }
 
-        /// <summary>Deletes the downloaded files that no set's release has any more.</summary>
+        /// <summary>Deletes files no set's release has any more.</summary>
         public async Awaitable CleanAsync(CancellationToken cancellation = default)
         {
             ContentService.RequireFiles();
             await store.InTurn(() => store.EvictAsync(), cancellation);
         }
 
-        /// <summary>Removes the set from the device, keeping the files other sets use.</summary>
+        /// <summary>Deletes the set from the device, except files other sets use.</summary>
         public async Awaitable RemoveAsync(CancellationToken cancellation = default)
         {
             ContentService.RequireFiles();
@@ -178,7 +172,6 @@ namespace Toaba
             }, cancellation);
         }
 
-        // A newer manifest than the downloaded release's is saved while its files are fetched.
         Task SavePendingAsync(Manifest manifest)
         {
             if (manifest == current || manifest == pending)
@@ -187,7 +180,6 @@ namespace Toaba
             return store.SavePendingAsync(Key, manifest.Hashes(), manifest);
         }
 
-        // The tag's manifest, from one request for the callers that ask at the same time.
         async Task<Manifest> RefreshAsync(CancellationToken cancellation)
         {
             await refreshing.RunAsync(cancellation);

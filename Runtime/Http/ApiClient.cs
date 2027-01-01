@@ -63,12 +63,10 @@ namespace Toaba.Http
 
         public double Realtime => realtime();
 
-        /// <summary>Whether a download can resume where it stopped. In the browser a Range header needs a preflight.</summary>
+        /// <summary>Not in the browser, where a Range header needs a preflight.</summary>
         public static bool CanResume => !InBrowser;
 
-        // In the browser, a download, ours or another library's, carries the key in the
-        // query: the browser then sends no preflight, and doesn't carry the key through a redirect
-        // to the stored file.
+        // In the browser the key of a download goes in the query, which needs no preflight and isn't passed on by a redirect.
         static bool KeyInQuery(bool download) => InBrowser && download;
 
         internal static string DefaultUrl(string productionUrl)
@@ -81,7 +79,7 @@ namespace Toaba.Http
             return productionUrl;
         }
 
-        /// <summary>A copy that sends <paramref name="headers"/> with every request.</summary>
+        /// <summary>A copy that adds these headers to every request.</summary>
         public ApiClient WithHeaders(IReadOnlyDictionary<string, string> headers) =>
             new ApiClient(apiKey, baseUrl, wait, realtime, headers);
 
@@ -101,7 +99,6 @@ namespace Toaba.Http
                 cancellation,
                 extra);
 
-        /// <summary>Posts <paramref name="form"/> as application/x-www-form-urlencoded, as OAuth asks.</summary>
         public Awaitable<ApiResponse> PostFormAsync(
             string path, IEnumerable<(string Name, string Value)> form, CancellationToken cancellation = default) =>
             SendBytesAsync(
@@ -113,7 +110,6 @@ namespace Toaba.Http
                 cancellation,
                 null);
 
-        /// <summary>Sends <paramref name="content"/> as it is, such as a zip, or nothing when it is null.</summary>
         public async Awaitable<ApiResponse> SendBytesAsync(
             string method,
             string path,
@@ -166,10 +162,8 @@ namespace Toaba.Http
             (await SendAsync(method, path, body, accessToken, cancellation)).Data<T>();
 
         /// <summary>
-        /// Downloads <paramref name="path"/> onto the end of <paramref name="file"/>, asking only for the
-        /// bytes after those the file has. <paramref name="progress"/> gets the file's length as it
-        /// grows. A download that stops part-way keeps what arrived. With <paramref name="accessToken"/>,
-        /// the redirect is followed without it.
+        /// Resumes after the bytes <paramref name="file"/> already has, and keeps what arrived when it stops.
+        /// <paramref name="progress"/> gets the file's length.
         /// </summary>
         public async Awaitable DownloadAsync(
             string path, string file, Action<long> progress, string accessToken, CancellationToken cancellation)
@@ -205,7 +199,7 @@ namespace Toaba.Http
             var status = (int)web.responseCode;
             var expected = offset > 0 ? 206 : 200;
             string answer = null;
-            // Any other answer isn't the file's bytes, but it was written to the file.
+            // The answer is an error, but it was written to the file.
             if (status != 0 && status != expected)
                 answer = CutEnd(file, offset);
             cancellation.ThrowIfCancellationRequested();
@@ -221,8 +215,7 @@ namespace Toaba.Http
             throw ReadError(web, answer);
         }
 
-        // Where the path redirects to. Object storage may refuse a request that carries a second
-        // credential besides the signature in a signed URL, so the token isn't sent there.
+        // Follows the redirect without the token: storage may refuse a signed URL with a second credential.
         async Awaitable<string> RedirectAsync(string path, string accessToken, CancellationToken cancellation)
         {
             using var web = Request("GET", path, null, null, accessToken);
@@ -244,7 +237,7 @@ namespace Toaba.Http
 
         public Awaitable WaitAsync(TimeSpan duration, CancellationToken cancellation) => wait(duration, cancellation);
 
-        /// <summary>Waits for the task, but no longer than <paramref name="longest"/>. The task goes on, and its failure isn't thrown.</summary>
+        /// <summary>Never throws the task's failure, and leaves it running when the time is up.</summary>
         public async Task WaitAtMostAsync(Task task, TimeSpan longest)
         {
             async Task Waited() => await wait(longest, CancellationToken.None);
@@ -254,7 +247,7 @@ namespace Toaba.Http
 
         public string Url(string path) => baseUrl + path;
 
-        /// <summary>Adds the key to a request another library sends to this API. Other requests are left alone.</summary>
+        /// <summary>For requests other libraries send. Leaves those to other servers alone.</summary>
         public void AddKey(UnityWebRequest web)
         {
             if (!web.url.StartsWith(baseUrl + "/", StringComparison.Ordinal))
@@ -272,7 +265,6 @@ namespace Toaba.Http
         public static string QueryString(IEnumerable<(string Name, string Value)> query) =>
             string.Join("&", query.Select(pair => Uri.EscapeDataString(pair.Name) + "=" + Uri.EscapeDataString(pair.Value)));
 
-        /// <summary>The query parameters of a URL or request target; a missing one reads as null.</summary>
         public static NameValueCollection ParseQuery(string url)
         {
             var start = url.IndexOf('?');
@@ -301,8 +293,7 @@ namespace Toaba.Http
             return web;
         }
 
-        // {"error": code, "message": text, "errors": {field: [text]}}; content errors and the errors of
-        // the endpoint itself have only the code.
+        // {"error": code, "message": text, "errors": {field: [text]}}; some answers have only the code.
         static ToabaException ReadError(UnityWebRequest web, string text)
         {
             var status = (int)web.responseCode;
@@ -329,7 +320,7 @@ namespace Toaba.Http
             return fields;
         }
 
-        // Removes what was written to the file after offset and returns the start of it as text.
+        // Takes the error answer off the end of the file.
         static string CutEnd(string file, long offset)
         {
             using var stream = new FileStream(file, FileMode.Open, FileAccess.ReadWrite);
@@ -349,17 +340,15 @@ namespace Toaba.Http
         }
     }
 
-    /// <summary>What one kind of request adds to the usual: headers, and a look at each answer's headers.</summary>
     internal sealed class RequestOptions
     {
         public IReadOnlyDictionary<string, string> Headers;
 
-        /// <summary>An ETag the answer may match, which makes a 304 an answer.</summary>
+        /// <summary>Makes a 304 a valid answer.</summary>
         public string IfNoneMatch;
 
         public Action<Func<string, string>> Answered;
 
-        /// <summary>For the whole request, in place of the usual 30 seconds.</summary>
         public int? TimeoutSeconds;
     }
 
@@ -369,7 +358,7 @@ namespace Toaba.Http
 
         public int Status { get; }
 
-        /// <summary>When the answered attempt was sent and its answer arrived, in <see cref="ApiClient.Realtime"/> seconds.</summary>
+        /// <summary>In <see cref="ApiClient.Realtime"/> seconds, for the attempt that was answered.</summary>
         public double Sent { get; }
 
         public double Received { get; }
@@ -387,7 +376,7 @@ namespace Toaba.Http
 
         public T Data<T>() => Body<Envelope<T>>() is { } envelope ? envelope.Data : throw Unreadable();
 
-        /// <summary>The body as <typeparamref name="T"/>, for answers without a data envelope.</summary>
+        /// <summary>For answers without a data envelope.</summary>
         public T Body<T>()
         {
             try

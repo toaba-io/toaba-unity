@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Toaba
 {
-    /// <summary>The released content of the app set in Project Settings → Toaba.</summary>
+    /// <summary>The app's released content, such as Addressables bundles.</summary>
     public static class Content
     {
         static ContentService Service => ToabaClient.Shared.Content;

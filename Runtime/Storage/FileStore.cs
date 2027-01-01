@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Toaba
 {
-    // One file per key, replaced whole on each write. On Linux only the user can read it.
+    // One file per key, replaced whole. On Linux only the user can read it.
     internal sealed class FileStore : ISecureStore
     {
         readonly string folder;

@@ -7,7 +7,7 @@ namespace Toaba
 {
     internal static class Disk
     {
-        /// <summary>The bytes free where <paramref name="folder"/> is, or null when the platform doesn't say.</summary>
+        /// <summary>Null when the platform doesn't say.</summary>
         public static long? FreeSpace(string folder)
         {
             try
@@ -31,7 +31,6 @@ namespace Toaba
             }
         }
 
-        /// <summary>Whether a write failed because the disk is full.</summary>
         public static bool IsFull(Exception error)
         {
             const int DiskFull = 112, HandleDiskFull = 39; // Windows error codes, which Mono reports too

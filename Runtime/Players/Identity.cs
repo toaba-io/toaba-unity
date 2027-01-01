@@ -4,7 +4,7 @@ using UnityEngine.Scripting;
 
 namespace Toaba
 {
-    /// <summary>Ways Toaba can sign players in.</summary>
+    /// <summary>The providers players can sign in with.</summary>
     public static class Provider
     {
         public const string Email = "email";
@@ -12,7 +12,7 @@ namespace Toaba
         public const string Apple = "apple";
     }
 
-    /// <summary>One way the player can sign in, such as their email or a Google account.</summary>
+    /// <summary>A way the player can sign in, such as an email or a Google account.</summary>
     public sealed class Identity
     {
         public string Id { get; }

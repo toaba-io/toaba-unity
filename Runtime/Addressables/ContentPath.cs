@@ -12,9 +12,8 @@ using UnityEngine.Scripting;
 namespace Toaba
 {
     /// <summary>
-    /// Where Addressables loads Toaba's content from. The Addressables profile builds the environment,
-    /// bucket and tag into the content's URLs; a game that sets them here, before the first
-    /// Addressables call, loads from those instead.
+    /// Overrides the environment, bucket or tag of the Addressables profile. Set them before the first Addressables
+    /// call.
     /// </summary>
     [Preserve]
     public static class ContentPath
@@ -24,7 +23,7 @@ namespace Toaba
         static string tag;
         static readonly Dictionary<string, string> answers = new Dictionary<string, string>();
 
-        /// <summary>The environment to load from in place of the profile's; null keeps the profile's.</summary>
+        /// <summary>The environment to load from; null for the profile's.</summary>
         public static string Environment
         {
             get => environment;
@@ -35,7 +34,7 @@ namespace Toaba
             }
         }
 
-        /// <summary>The bucket to load from in place of the profile's; null keeps the profile's.</summary>
+        /// <summary>The bucket to load from; null for the profile's.</summary>
         public static string Bucket
         {
             get => bucket;
@@ -46,7 +45,7 @@ namespace Toaba
             }
         }
 
-        /// <summary>The tag to load from in place of the profile's; null keeps the profile's.</summary>
+        /// <summary>The tag to load from; null for the profile's.</summary>
         public static string Tag
         {
             get => tag;
@@ -58,16 +57,13 @@ namespace Toaba
         }
 
         /// <summary>
-        /// The URL of the app's content, for an Addressables profile: Remote.LoadPath is
+        /// The URL of the app's content. The profile's Remote.LoadPath is
         /// <c>{Toaba.ContentPath.Url}/environments/[Toaba.Environment]/buckets/[Toaba.Bucket]/tags/[Toaba.Tag]/files/[BuildTarget]</c>.
         /// </summary>
         [Preserve]
         public static string Url => ToabaClient.IsSetUp ? ToabaClient.Shared.Content.Url : "";
 
-        /// <summary>
-        /// What the profile's <c>[BuildTarget]</c> is on this platform, such as StandaloneWindows64:
-        /// the folder of this platform's bundles in the set.
-        /// </summary>
+        /// <summary>This platform's <c>[BuildTarget]</c>, such as StandaloneWindows64: the folder of its bundles.</summary>
         public static string BuildTarget =>
 #if UNITY_EDITOR
             UnityEditor.EditorUserBuildSettings.activeBuildTarget.ToString();
@@ -83,23 +79,21 @@ namespace Toaba
                 RuntimePlatform.WSAPlayerX86 or RuntimePlatform.WSAPlayerX64 or RuntimePlatform.WSAPlayerARM => "WSAPlayer",
                 var platform when platform.ToString().StartsWith("EmbeddedLinux", StringComparison.Ordinal) => "EmbeddedLinux",
                 var platform when platform.ToString().StartsWith("QNX", StringComparison.Ordinal) => "QNX",
-                // The other platforms have the build target's name.
+                // Named like their build target.
                 var platform => platform.ToString(),
             };
 #endif
 
         /// <summary>
-        /// For <see cref="Addressables.InternalIdTransformFunc"/>: a Toaba URL with the environment,
-        /// bucket and tag set here, and the file on the device for a bundle that's downloaded, so
-        /// Addressables counts nothing to download for it. Chained at startup; a game that assigns
-        /// the function after that calls this from its own.
+        /// Points a Toaba URL to the environment, bucket and tag set here, or to the bundle on the device. The SDK installs it
+        /// at startup. A game that sets its own <see cref="Addressables.InternalIdTransformFunc"/> later calls this from it.
         /// </summary>
         public static string TransformInternalId(IResourceLocation location)
         {
             var id = Chosen(location.InternalId);
             if (location.ResourceType != typeof(IAssetBundleResource))
                 return id;
-            // Addressables keeps a loaded bundle under the ID it had, so an answer isn't changed.
+            // Addressables keeps a loaded bundle under its ID, so the answer stays the same.
             if (answers.TryGetValue(location.InternalId, out var answer))
                 return answer;
             return Bundle(location, id) is { } found && found.Set.TryHoldLocalPath(found.Path, out var file)
@@ -108,9 +102,8 @@ namespace Toaba
         }
 
         /// <summary>
-        /// For <see cref="Addressables.WebRequestOverride"/>: adds the app's key to a request to
-        /// Toaba, and a private bucket's token to a request for its files. Chained at startup; a game
-        /// that assigns the override after that calls this from its own.
+        /// Adds the app's key and a private bucket's token to requests to Toaba. The SDK installs it at startup. A game that
+        /// sets its own <see cref="Addressables.WebRequestOverride"/> later calls this from it.
         /// </summary>
         public static void AddKey(UnityWebRequest request)
         {
@@ -118,19 +111,16 @@ namespace Toaba
                 ToabaClient.Shared.Content.AddKey(request);
         }
 
-        /// <summary>
-        /// Keeps a bundle on its URL while the provider has it loaded from there. Until it's
-        /// released, Addressables counts its whole size as still to download.
-        /// </summary>
+        /// <summary>Keeps a bundle's ID the same while it is loaded, even once its file is on the device.</summary>
         internal static void Pin(string id) => answers[id] = Chosen(id);
 
         internal static void Unpin(string id) => answers.Remove(id);
 
-        /// <summary>The set and path of a bundle Addressables loads from <paramref name="id"/>, or null when it isn't one of Toaba's.</summary>
+        /// <summary>Null when the bundle isn't Toaba's.</summary>
         internal static (ContentSet Set, string Path)? Bundle(IResourceLocation location, string id)
         {
 #if !UNITY_EDITOR && UNITY_WEBGL
-            // The browser can't load a bundle from a file. It downloads and caches the bundle itself.
+            // The browser downloads and caches bundles itself.
             return null;
 #else
             var match = location.ResourceType == typeof(IAssetBundleResource) ? Parse(id) : Match.Empty;
@@ -140,7 +130,6 @@ namespace Toaba
 #endif
         }
 
-        // A Toaba URL, with the set set here in place of the one it has.
         static string Chosen(string id)
         {
             var match = environment == null && bucket == null && tag == null ? Match.Empty : Parse(id);

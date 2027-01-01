@@ -4,8 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace Toaba
 {
-    // Keeps values in the browser's localStorage, as Supabase's JavaScript client does: a page has
-    // nothing more private.
+    // localStorage: a page has nothing more private.
     internal sealed class BrowserStore : ISecureStore
     {
         readonly string prefix;

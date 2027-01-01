@@ -11,10 +11,10 @@ namespace Toaba
         readonly PendingCall call;
         readonly ApiResponse answer;
 
-        /// <summary>The name the function was called with, its route's values filled in, such as <c>shop/42</c>.</summary>
+        /// <summary>The name the function was called with, such as <c>shop/42</c>.</summary>
         public string Name => call.Name;
 
-        /// <summary>The function's error, such as <c>insufficient_quantity</c>, or null when it answered.</summary>
+        /// <summary>Why the call failed, or null.</summary>
         public ToabaException Error { get; }
 
         internal string Key => call.Key;
@@ -26,22 +26,19 @@ namespace Toaba
             Error = error;
         }
 
-        /// <summary>The function's answer as <typeparamref name="T"/>, read as <c>CallAsync</c> reads it.</summary>
+        /// <summary>The function's answer as <typeparamref name="T"/>.</summary>
         /// <exception cref="ToabaException">The call's <see cref="Error"/>, when it failed.</exception>
         public T Result<T>() => Error == null ? answer.TextOrBody<T>() : throw Error;
 
         /// <summary>
-        /// Whether the call was to the function at <paramref name="route"/>: the route of the generated
-        /// method that made it, such as <c>shop/{id}</c>, or the name given to <c>CallAsync</c>. The
-        /// generated code has one for each function, such as <c>Purchases.IsBuy(call)</c>.
+        /// Whether the call was to this route, such as <c>shop/{id}</c>, or to this name when called by name. Generated
+        /// code has a method for each function, such as <c>Purchases.IsBuy(call)</c>.
         /// </summary>
         public bool Is(string route) => call.Route == route;
 
         /// <summary>
-        /// An argument the call was made with: a value of its route, such as <c>id</c> in
-        /// <c>shop/{id}</c>, or a parameter, such as which banner a pull was for. The name's case and
-        /// underscores don't matter: <c>itemName</c> and <c>item_name</c> are the same. The default
-        /// when the call had none.
+        /// A route value or parameter of the call, found without regard to case and underscores; the default when it
+        /// has none.
         /// </summary>
         public T Argument<T>(string name) =>
             (Value(call.Values, name) ?? Value(call.Body, name)) is { } value

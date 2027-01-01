@@ -10,11 +10,10 @@ using UnityEngine.Scripting;
 
 namespace Toaba
 {
-    // Opens the instances that are only in campaigns. A deploy's files hold each encrypted with its own key.
+    // Decrypts the instances only campaigns give. Each has its own key.
     internal static class SealedInstances
     {
-        /// <summary>The instances given, by number, without those the deploy doesn't have.</summary>
-        /// <param name="stored">Where the file with a SHA-256 is.</param>
+        /// <summary>By instance number. Leaves out those the deploy doesn't have.</summary>
         public static async Task<Dictionary<long, SealedContent>> OpenAsync(
             GameDataManifest manifest, Func<string, string> stored, IEnumerable<GivenInstance> given)
         {

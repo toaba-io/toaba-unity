@@ -4,20 +4,18 @@ using System.Linq;
 
 namespace Toaba
 {
-    /// <summary>What generated game data code was made from, and how it reads each template.</summary>
+    /// <summary>Where generated game data code registers itself.</summary>
     public static class GameDataSchema
     {
-        /// <summary>The format of generated code this SDK reads.</summary>
         internal const int Format = 1;
 
-        // Never reset with the SDK's other statics: generated code registers at the same stage.
+        // Not reset when Play Mode starts: generated code registers at the same stage, in no set order.
         static volatile GameDataRegistration registered;
 
         /// <summary>
-        /// Registers what the generated code was made from and how each template is read.
-        /// Registering again replaces what was registered, from the next deploy the game reads.
+        /// Called by generated game data code. The last registration counts, from the next deploy the game reads.
         /// </summary>
-        /// <exception cref="ArgumentException">When the code is of another format or reads a template twice.</exception>
+        /// <exception cref="ArgumentException">The code has another format or reads a template twice.</exception>
         public static void Register(string bookmark, string definitionsSha256, int format, params GameDataType[] types)
         {
             types ??= Array.Empty<GameDataType>();
@@ -31,17 +29,14 @@ namespace Toaba
                 throw new ArgumentException(refusal, format != Format ? nameof(format) : nameof(types));
         }
 
-        /// <summary>The last registration, or null.</summary>
         internal static GameDataRegistration Registered => registered;
 
-        /// <summary>What was registered for a type; throws InvalidOperationException for none.</summary>
         internal static GameDataType Find(Type type) =>
             registered is { } schema && schema.ByType.TryGetValue(type, out var found)
                 ? found
                 : throw new InvalidOperationException(
                     registered?.Refusal ?? $"{type.Name} isn't registered. Generate the game data code again.");
 
-        /// <summary>The counter of how many of the offer a player ever bought.</summary>
         internal static PlayerCounter Bought(IOffer offer) => new PlayerCounter(Find(offer.GetType()).BoughtCounter.Value, offer.Number);
 
         static string Repeated(GameDataType[] types)
@@ -73,10 +68,10 @@ namespace Toaba
         internal Type Type { get; }
         internal Func<GameDataRow, PlayerData> ReadRecord { get; }
 
-        /// <summary>The number of the counter every offer has: how many a player ever bought.</summary>
+        /// <summary>The counter of how many a player ever bought; null for templates other than offers.</summary>
         internal long? BoughtCounter { get; private set; }
 
-        /// <summary>A document or collectible template, read with <paramref name="read"/>, found by the text parameter <paramref name="key"/> when it has one.</summary>
+        /// <summary>A document or collectible template. <paramref name="key"/> is its key parameter, if it has one.</summary>
         public static GameDataType Document<T>(long template, string name, Func<GameDataRow, T> read, string key = null)
             where T : GameDataDocument
         {
@@ -85,10 +80,7 @@ namespace Toaba
             return new GameDataType(template, name, typeof(T), type => new GameDataDocumentTable<T>(type, read, key), null);
         }
 
-        /// <summary>
-        /// An offer template, as <see cref="Document{T}"/>, with the number of the counter every offer has:
-        /// how many a player ever bought.
-        /// </summary>
+        /// <summary>An offer template. <paramref name="bought"/> is the counter of how many a player ever bought.</summary>
         public static GameDataType Offer<T>(long template, string name, Func<GameDataRow, T> read, long bought, string key = null)
             where T : GameDataDocument, IOffer
         {
@@ -97,7 +89,7 @@ namespace Toaba
             return type;
         }
 
-        /// <summary>A singleton template, read with <paramref name="read"/>.</summary>
+        /// <summary>A singleton template.</summary>
         public static GameDataType Singleton<T>(long template, string name, Func<GameDataRow, T> read)
             where T : GameDataSingleton
         {
@@ -106,7 +98,7 @@ namespace Toaba
             return new GameDataType(template, name, typeof(T), type => new GameDataSingletonTable<T>(type, read), null);
         }
 
-        /// <summary>A player data template, its records read with <paramref name="read"/>.</summary>
+        /// <summary>A player data template.</summary>
         public static GameDataType Record<T>(long template, string name, Func<GameDataRow, T> read)
             where T : PlayerData
         {
@@ -115,14 +107,12 @@ namespace Toaba
             return new GameDataType(template, name, typeof(T), null, read);
         }
 
-        /// <summary>An empty table for one deploy's instances of the template; null for player data, which a deploy has none of.</summary>
+        /// <summary>Null for player data, which deploys have none of.</summary>
         internal GameDataTable NewTable() => newTable?.Invoke(this);
 
-        /// <summary>How warnings and errors name the template, such as "Hero (2)".</summary>
         internal string Label => $"{Name} ({Template})";
     }
 
-    // What generated code registered, or why its registration was refused.
     internal sealed class GameDataRegistration
     {
         public GameDataRegistration(string bookmark, string definitionsSha256, IReadOnlyList<GameDataType> types, string refusal)

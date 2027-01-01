@@ -6,15 +6,15 @@ using System.Linq;
 namespace Toaba
 {
     /// <summary>
-    /// Some collectibles with quantities, such as 500 gems and 1 sword. Each is there once, and those read from game
-    /// data are the instances of the deploy they were read from. Two are equal when they have the same quantities of
-    /// the same collectibles, in any order.
+    /// Collectibles with quantities, such as 500 gems and 1 sword, each listed once. Equal when the quantities are, in
+    /// any order.
     /// </summary>
     public readonly struct Collectibles : IReadOnlyList<CollectibleQuantity>, IEquatable<Collectibles>
     {
         readonly IReadOnlyList<CollectibleQuantity> entries;
 
-        /// <summary>These collectibles, each with at least 1; the quantities of one given twice add up.</summary>
+        /// <summary>Adds up the quantities of a collectible given twice.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">A quantity is below 1.</exception>
         public Collectibles(params (ICollectible Collectible, long Quantity)[] collectibles)
         {
             foreach (var (_, quantity) in collectibles)
@@ -28,16 +28,16 @@ namespace Toaba
 
         Collectibles(IReadOnlyList<CollectibleQuantity> entries) => this.entries = entries;
 
-        /// <summary>The collectibles the value holds, in the deploy the value belongs to; none when it is absent.</summary>
+        /// <summary>Reads collectibles, for generated game data code.</summary>
         public static Collectibles Of(GameDataValue value) =>
             new Collectibles(GameDataList.Of(value.List(), held => CollectibleQuantity.Of(held.Component() ?? GameDataRow.Empty)));
 
-        /// <summary>How many different collectibles there are.</summary>
+        /// <summary>The number of different collectibles.</summary>
         public int Count => Entries.Count;
 
         public CollectibleQuantity this[int index] => Entries[index];
 
-        // An unset value has none.
+        // Null in a default value.
         IReadOnlyList<CollectibleQuantity> Entries => entries ?? Array.Empty<CollectibleQuantity>();
 
         public Enumerator GetEnumerator() => new Enumerator(Entries);
@@ -56,7 +56,7 @@ namespace Toaba
 
         public static bool operator !=(Collectibles left, Collectibles right) => !left.Equals(right);
 
-        /// <summary>What <c>foreach</c> goes through the collectibles with.</summary>
+        /// <summary>Lets <c>foreach</c> run without allocating.</summary>
         public struct Enumerator
         {
             readonly IReadOnlyList<CollectibleQuantity> entries;
@@ -74,7 +74,7 @@ namespace Toaba
         }
     }
 
-    /// <summary>A collectible with a quantity. Two are equal when both the collectible's number and the quantity are.</summary>
+    /// <summary>A collectible with a quantity.</summary>
     public readonly struct CollectibleQuantity : IEquatable<CollectibleQuantity>
     {
         readonly ICollectible given;
@@ -97,8 +97,8 @@ namespace Toaba
         internal static CollectibleQuantity Of(GameDataRow held) =>
             new CollectibleQuantity(Ref<ICollectible>.Of(held.Required("collectible")), held.Required("quantity").Integer() ?? 0);
 
-        /// <summary>The collectible, found when read. <see cref="Number"/> is there even when the collectible isn't.</summary>
-        /// <exception cref="ToabaException"><c>not_found</c> when the deploy, or the generated code, has no such collectible.</exception>
+        /// <summary>The collectible. <see cref="Number"/> works even when the game data doesn't have it.</summary>
+        /// <exception cref="ToabaException"><c>not_found</c> when the game data or the generated code doesn't have it.</exception>
         public ICollectible Collectible => given ?? read.Value;
 
         /// <summary>The collectible's instance number.</summary>

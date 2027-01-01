@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Toaba
 {
-    /// <summary>The player, for the app set in Project Settings → Toaba.</summary>
+    /// <summary>Signs players in and manages their accounts.</summary>
     public static class Players
     {
         static PlayersService Service => ToabaClient.Shared.Players;

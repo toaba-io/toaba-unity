@@ -9,20 +9,13 @@ using Newtonsoft.Json.Linq;
 
 namespace Toaba
 {
-    // Reads a deploy's files on the device into typed objects, one template's rows at a time.
-    // Templates no registered type reads are skipped.
+    // Reads a deploy one template at a time, so the rows of only one are in memory. Skips templates without a
+    // registered type.
     internal static class GameDataReader
     {
         const int RowsBetweenPauses = 500;
 
-        /// <summary>
-        /// Reads a deploy through the registered types. Each template's rows are dropped once read.
-        /// In the browser it pauses for a frame between parts and every few hundred rows.
-        /// </summary>
-        /// <param name="stored">Where the file with a SHA-256 is.</param>
-        /// <param name="schema">What generated code registered, or null.</param>
-        /// <param name="log">Where warnings about reads go.</param>
-        /// <param name="live">What live campaigns change. Instances the deploy doesn't have are skipped.</param>
+        /// <param name="stored">Gives the path of the file with a hash.</param>
         public static async Task<GameDataSnapshot> ReadAsync(
             GameDataRecord record, Func<string, string> stored, GameDataRegistration schema, Action<string> log, LiveValues live)
         {
@@ -32,7 +25,7 @@ namespace Toaba
             var contents = await SealedInstances.OpenAsync(manifest, stored, live.Instances.Concat(live.ClaimableInstances));
             var liveNow = ByTemplate(live.Instances, contents, deploy, interning);
             var claimable = ByTemplate(live.ClaimableInstances, contents, deploy, interning);
-            // The manifest doesn't list a template whose instances are all only in campaigns.
+            // The manifest leaves out a template whose instances are all from campaigns.
             foreach (var template in manifest.Templates.Select(listed => listed.Id).Union(contents.Values.Select(content => content.Template)))
             {
                 if (!(deploy.Table(template) is { } table))
@@ -75,9 +68,6 @@ namespace Toaba
             }
         }
 
-        /// <summary>Adds the instances of a part file to <paramref name="rows"/>.</summary>
-        /// <param name="deploy">The deploy the rows belong to.</param>
-        /// <param name="interning">What the parts of one deploy share, so each parameter ID is held once.</param>
         public static async Task ReadPartAsync(
             TextReader text, long template, int part, GameDataDeploy deploy, List<GameDataRow> rows, Interning interning)
         {
@@ -97,7 +87,6 @@ namespace Toaba
             }
         }
 
-        /// <summary>A player's record of a template: its values by parameter ID, as an instance's are.</summary>
         public static GameDataRow ReadRecord(long template, JObject data, Interning interning)
         {
             using var reader = data.CreateReader();
@@ -118,7 +107,7 @@ namespace Toaba
             return true;
         }
 
-        // Parameter IDs and the sorted sets of them, held once for all the rows of a deploy.
+        // Holds each parameter ID, and each set of them, once per deploy.
         internal sealed class Interning
         {
             public readonly DefaultJsonNameTable Names = new DefaultJsonNameTable();
@@ -169,7 +158,6 @@ namespace Toaba
             }
         }
 
-        // Reads a part as it streams, or a player's record, keeping only each value.
         sealed class PartReader
         {
             readonly JsonReader reader;
@@ -177,7 +165,7 @@ namespace Toaba
             readonly int part;
             readonly GameDataDeploy deploy;
             readonly Interning interning;
-            readonly List<Scratch> scratch = new List<Scratch>(); // one per nesting depth
+            readonly List<Scratch> scratch = new List<Scratch>(); // by nesting depth
             int depth; // of the next row
 
             public PartReader(JsonReader reader, long template, int part, GameDataDeploy deploy, Interning interning)
@@ -257,7 +245,7 @@ namespace Toaba
                 return Row(null, null, false);
             }
 
-            // An instance's row when numbered. Otherwise a record's when instance is null, or a component's.
+            // numbered: an instance. Otherwise a component, or a player's record when instance is null.
             GameDataRow Row(GameDataRow instance, string path, bool numbered)
             {
                 if (scratch.Count == depth)
@@ -268,7 +256,7 @@ namespace Toaba
                 long? number = null;
                 while (Next() == JsonToken.PropertyName)
                 {
-                    var id = (string)reader.Value; // held once by the name table
+                    var id = (string)reader.Value;
                     Next();
                     if (numbered && id == "id")
                         number = Integer();
@@ -298,7 +286,6 @@ namespace Toaba
                 return parts.Value(row, null, changed.Parameter);
             }
 
-            // A component's path is its parameter ID, after its parent component's path.
             object Value(GameDataRow instance, string parent, string id)
             {
                 switch (reader.TokenType)
@@ -308,7 +295,7 @@ namespace Toaba
                     case JsonToken.Float:
                         return reader.Value;
                     case JsonToken.Integer:
-                        // Beyond 64 bits it reads as a decimal.
+                        // Over 64 bits.
                         return reader.Value is BigInteger big ? (double)big : reader.Value;
                     case JsonToken.Null:
                         return null;
@@ -337,7 +324,7 @@ namespace Toaba
             }
         }
 
-        // A row's values as they are read, before they are sorted by parameter ID.
+        // A row's values before they are sorted.
         sealed class Scratch
         {
             public string[] Ids = new string[16];

@@ -5,7 +5,6 @@ using UnityEngine.Scripting;
 
 namespace Toaba
 {
-    // The files of a release, as Toaba lists them and as a set keeps them on the device.
     [Preserve]
     internal sealed class Manifest
     {
@@ -14,7 +13,6 @@ namespace Toaba
         public int Format;
         public ManifestEntry[] Entries;
 
-        /// <summary>The ETag Toaba served the manifest with.</summary>
         public string Etag;
 
         Dictionary<string, ManifestEntry> byPath;
@@ -35,11 +33,10 @@ namespace Toaba
             return manifest;
         }
 
-        /// <summary>A manifest a set saved, or null when it isn't one this SDK reads.</summary>
+        /// <summary>Null when this SDK can't read the saved manifest.</summary>
         public static Manifest Checked(Manifest manifest) =>
             manifest?.Format == KnownFormat && manifest.IsValid ? manifest : null;
 
-        /// <summary>The entry of a path, or null when the release doesn't have it.</summary>
         public ManifestEntry Find(string path)
         {
             if (byPath == null)

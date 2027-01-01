@@ -5,10 +5,7 @@ using UnityEngine;
 
 namespace Toaba
 {
-    /// <summary>
-    /// Sends a request again until Toaba answers it. The pauses grow and have random lengths, so games don't
-    /// all come back at once after an outage.
-    /// </summary>
+    // Pauses are random, so games don't all come back at once after an outage.
     internal sealed class Retries
     {
         /// <summary>How long a call the game waits for is sent again.</summary>
@@ -42,9 +39,8 @@ namespace Toaba
         double ForegroundSeconds => (leftAt ?? api.Realtime) - awaySeconds;
 
         /// <summary>
-        /// Sends as <paramref name="player"/> until the error isn't <paramref name="unanswered"/>, for at most
-        /// <paramref name="seconds"/> in the foreground, then throws the last error. When the game returns to
-        /// the foreground it sends at once.
+        /// Repeats <paramref name="send"/> while its error is <paramref name="unanswered"/>, for up to
+        /// <paramref name="seconds"/> in the foreground. Stops with <c>network_error</c> when another player signs in.
         /// </summary>
         public async Awaitable<T> RunAsync<T>(
             string player, Func<Awaitable<T>> send, Func<ToabaException, bool> unanswered, double seconds, CancellationToken cancellation = default)

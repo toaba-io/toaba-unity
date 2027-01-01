@@ -3,8 +3,8 @@ using System;
 namespace Toaba
 {
     /// <summary>
-    /// A whole number kept for each player: <see cref="Number"/> is the counter's number, and
-    /// <see cref="Subject"/> the number of the instance it is kept for, 0 on a player singleton.
+    /// Names a counter kept for each player. <see cref="Subject"/> is the number of the instance it belongs to, 0 on a
+    /// player singleton. <see cref="State.Counter"/> gives its value.
     /// </summary>
     public readonly struct PlayerCounter : IEquatable<PlayerCounter>
     {

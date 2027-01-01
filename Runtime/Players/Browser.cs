@@ -32,7 +32,7 @@ namespace Toaba
     }
 
 #if !UNITY_EDITOR && UNITY_WEBGL
-    // Application.OpenURL would open a new tab.
+    // Navigates this page, where Application.OpenURL would open a new tab.
     internal sealed class WebPage : IBrowser
     {
         public string PageUrl => Application.absoluteURL;

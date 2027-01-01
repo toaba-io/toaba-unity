@@ -15,7 +15,7 @@ namespace Toaba
         public string Email { get; }
         public bool EmailVerified { get; }
 
-        /// <summary>True for a guest who hasn't added a way to sign in again.</summary>
+        /// <summary>Whether the player is a guest, without an email or linked account.</summary>
         public bool IsAnonymous { get; }
 
         public DateTimeOffset CreateTime { get; }
@@ -32,7 +32,7 @@ namespace Toaba
         }
     }
 
-    // Always sends username, so a null clears it.
+    // Sends a null too, which clears the name.
     [Preserve]
     internal sealed class UsernameChange
     {

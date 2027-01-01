@@ -6,8 +6,7 @@ using System.Text;
 
 namespace Toaba
 {
-    // Keeps each value as a generic password in the user's Keychain. It uses the legacy SecKeychain
-    // calls throughout, as MSAL does for writes, to keep the P/Invoke small.
+    // Each value is a generic password in the user's Keychain. The legacy SecKeychain calls need the least P/Invoke.
     internal sealed class KeychainStore : ISecureStore
     {
         const string Security = "/System/Library/Frameworks/Security.framework/Security";
@@ -76,7 +75,7 @@ namespace Toaba
             }
         }
 
-        // The account's item, or IntPtr.Zero. It doesn't read the secret, which can prompt for access.
+        // Doesn't read the secret, which can prompt for access.
         IntPtr FindItem(byte[] account)
         {
             var status = SecKeychainFindGenericPassword(

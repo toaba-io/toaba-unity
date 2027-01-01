@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace Toaba
 {
-    /// <summary>The app's status, read in the same request as the <see cref="ClockService"/>'s time.</summary>
+    /// <summary>Whether the app is in maintenance, and whether the game needs an update.</summary>
     public sealed class StatusService
     {
         const double RefreshSeconds = 300;
@@ -21,7 +21,9 @@ namespace Toaba
         int misses; // syncs in a row that left the clock unsynced
         int syncs;
 
-        /// <summary>Turned on in the dashboard; advice only. False until the first sync.</summary>
+        /// <summary>
+        /// Whether maintenance is on in the dashboard; the game decides what to do. False until the first sync.
+        /// </summary>
         public bool InMaintenance { get; private set; }
 
         /// <summary>Raised when a sync sees <see cref="InMaintenance"/> change.</summary>
@@ -31,7 +33,7 @@ namespace Toaba
         public string MinVersion { get; private set; }
 
         /// <summary>
-        /// Whether <see cref="Application.version"/> is below <see cref="MinVersion"/>; advice only.
+        /// Whether <see cref="Application.version"/> is below <see cref="MinVersion"/>; the game decides what to do.
         /// False until the first sync.
         /// </summary>
         public bool UpdateRequired { get; private set; }
@@ -43,7 +45,6 @@ namespace Toaba
 
         internal bool Syncing => syncing.Running;
 
-        /// <param name="lifecycle">The game's, which starts the first sync; none in tests.</param>
         internal StatusService(
             string appId,
             ApiClient api,
@@ -66,8 +67,7 @@ namespace Toaba
 
         internal async Awaitable SyncAsync(CancellationToken cancellation) => await syncing.RunAsync(cancellation);
 
-        // A sync in flight may have measured the suspension, and on consoles real time may not count
-        // it, so start a new one.
+        // A sync in progress may have measured the suspension, so start a new one.
         internal void Resume()
         {
             Clock.Resume();
@@ -89,9 +89,8 @@ namespace Toaba
                 var response = await api.SendAsync("GET", path);
                 if (sync != syncs)
                     return;
-                // Only server_time is required. Each other field falls back to its default when it's
-                // missing or malformed, so none of them can keep the clock from syncing.
-                // The status is set before the clock, so a Synced handler sees all of it.
+                // Only server_time is required, so a bad field never keeps the clock from syncing.
+                // The clock is set last: a Synced handler sees the new status.
                 var status = response.Data<JObject>();
                 var serverTime = ServerTime(status);
                 var offset = Field(status, "utc_offset_minutes", 0L);

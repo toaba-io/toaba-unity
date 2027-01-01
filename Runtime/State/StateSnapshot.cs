@@ -46,7 +46,6 @@ namespace Toaba
 
         public DateTimeOffset? Now { get; }
 
-        /// <summary>When the next counter expires, after <see cref="Now"/>.</summary>
         public DateTimeOffset? NextLapse { get; }
 
         public long Quantity(long collectible) => quantities.GetValueOrDefault(collectible);
@@ -68,7 +67,6 @@ namespace Toaba
             return found;
         }
 
-        /// <summary>The records of a player data type, kept until a record of its template changes.</summary>
         public PlayerDataTable<T> Records<T>() where T : PlayerData
         {
             if (read.TryGetValue(typeof(T), out var held))
@@ -131,7 +129,7 @@ namespace Toaba
         }
     }
 
-    // A record as stored, and the instance its registered type read it into.
+    // Reads its record on first use and keeps the instance.
     internal sealed class StoredRecord
     {
         readonly GameDataRow row;
@@ -165,7 +163,6 @@ namespace Toaba
         }
     }
 
-    // A player data template's records, read into its registered type.
     internal sealed class PlayerDataTable<T> where T : PlayerData
     {
         readonly GameDataType type;
@@ -181,16 +178,13 @@ namespace Toaba
             All = Array.AsReadOnly(keys.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Value).ToArray());
         }
 
-        /// <summary>The records by key.</summary>
         public IReadOnlyList<T> All { get; }
 
         public T Find(string key) => Lookup(key)
             ?? throw new ToabaException(ErrorCodes.NotFound, $"The player has no {type.Name} record with key {key}.");
 
-        /// <summary>The record with a key, or null.</summary>
         public T Lookup(string key) => key != null && keys.TryGetValue(key, out var record) ? record : null;
 
-        /// <summary>The singleton's record, or one with each value at its default.</summary>
         public T Get() => Lookup("") ?? (absent ??= (T)type.ReadRecord(GameDataRow.Empty));
     }
 }

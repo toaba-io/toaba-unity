@@ -40,9 +40,9 @@ namespace Toaba
         volatile GameDataSnapshot snapshot;
         LiveValues live = LiveValues.None; // the last answer
         Task atStart = Task.CompletedTask; // the first load's wait for what's live
-        double? askAt; // in ApiClient.Realtime seconds
-        double giftsSince; // when an answer last named a new gift, in the same seconds
-        string answeredVersion; // of live values a function had and the game doesn't
+        double? askAt; // both in ApiClient.Realtime seconds
+        double giftsSince; // when an answer last named a new gift
+        string answeredVersion; // the live values a function used, when the game has others
 
         public string Channel => snapshot?.Channel;
 
@@ -56,13 +56,12 @@ namespace Toaba
 
         public event Action UpdateDownloaded;
 
-        /// <summary>Raised when the game starts using game data: at the first load and at each move.</summary>
+        /// <summary>Raised at the first load and at each move to other game data.</summary>
         internal event Action Used;
 
-        /// <summary>Raised when a gift or a counter reset the game waited for is in the player's state.</summary>
+        /// <summary>Raised when a gift or counter reset has reached the player's state at Toaba.</summary>
         internal event Action GiftArrived;
 
-        /// <summary>The deploy in use, or null before the first load.</summary>
         internal GameDataSnapshot Current => snapshot;
 
         internal GameDataSnapshot Snapshot => snapshot ?? throw NotLoaded();
@@ -117,20 +116,17 @@ namespace Toaba
         }
 
         /// <summary>
-        /// Loads the game data on the device, first moving to a deploy downloaded in full on an
-        /// earlier launch, then checks for a newer deploy in the background. With no game data on
-        /// the device, it waits for the whole deploy the player's channel serves. After a move to
-        /// another channel it waits for that channel's deploy, and loads the data on the device when
-        /// the download fails. It waits for <see cref="Players.ReadyAsync"/> first, then up to 3
-        /// seconds for what live campaigns change for the signed-in player.
+        /// Loads the game data on the device and checks for an update in the background. It downloads first when the
+        /// device has none, or when the player moved to another channel, and then uses the device's if that fails. It waits
+        /// up to 3 seconds each for the player's session and for live campaigns, so sign the player in before it.
         /// </summary>
         public async Awaitable LoadAsync(CancellationToken cancellation = default) => await loading.RunAsync(cancellation);
 
         /// <summary>
-        /// Moves to the deploy downloaded in the background and to what live campaigns change now, if
-        /// either is new, and returns whether it did. Call it at a moment the game chooses, such as
-        /// between matches.
+        /// Switches to the downloaded update and the current campaigns, and returns whether anything changed. Call it
+        /// when the game can take new values, such as between matches.
         /// </summary>
+        /// <exception cref="ToabaException"><c>game_data_not_loaded</c> before <see cref="LoadAsync"/> completes.</exception>
         public async Awaitable<bool> ApplyAsync(CancellationToken cancellation = default)
         {
             EnsureLoaded();
@@ -141,10 +137,13 @@ namespace Toaba
         }
 
         /// <summary>
-        /// Checks for another deploy and for what live campaigns change, downloads the deploy or waits
-        /// for the download under way, and moves to them. Returns whether it moved. Call it when a
-        /// function answers game_data_changed.
+        /// Gets the newest game data and campaigns, switches to them, and returns whether anything changed. Call it after
+        /// <c>game_data_changed</c>, <c>not_live</c>, <c>offer_changed</c> or <c>offer_not_live</c>.
         /// </summary>
+        /// <exception cref="ToabaException">
+        /// <c>game_data_not_loaded</c> before <see cref="LoadAsync"/> completes, or why the update failed, such as
+        /// <c>network_error</c>.
+        /// </exception>
         public async Awaitable<bool> UpdateAsync(CancellationToken cancellation = default)
         {
             EnsureLoaded();
@@ -158,7 +157,7 @@ namespace Toaba
             return await ApplyAsync(cancellation);
         }
 
-        /// <summary>The version of the live values the game shows the player; null when they aren't known.</summary>
+        /// <summary>The version of the live values in use; null when unknown or another player's.</summary>
         internal string LiveVersion(string player)
         {
             if (!IsLoaded)
@@ -168,10 +167,8 @@ namespace Toaba
         }
 
         /// <summary>
-        /// A function read the deploy with this hash and live values of this version, and changed these
-        /// lists of the player's state. A deploy the game holds neither in use nor pending starts a
-        /// check. Another version asks again soon, or at once when collectibles or counters changed, which
-        /// segments depend on, or may have.
+        /// Compares what a function used with what the game has. Another deploy starts a check. Other live values are asked
+        /// for soon, or at once when the function changed collectibles or counters, which decide the player's campaigns.
         /// </summary>
         internal void Answered(string sha256, string liveVersion, string changedState)
         {
@@ -194,7 +191,7 @@ namespace Toaba
                 AskSoon();
         }
 
-        /// <summary>Asks what's live at the next frame, or after the request under way, which may be from before a change.</summary>
+        // A request under way may be from before the change, so this asks after it.
         internal void AskNow() => askAt = api.Realtime;
 
         internal void CheckNow()
@@ -213,7 +210,7 @@ namespace Toaba
                 AskInBackground();
         }
 
-        // At a random moment, so games don't all ask at once when a campaign starts.
+        // At a random moment, so games don't all ask when a campaign starts.
         void AskSoon() => askAt ??= api.Realtime + random.NextDouble() * SpreadSeconds;
 
         async Task AskOnceAsync()
@@ -232,7 +229,7 @@ namespace Toaba
             FollowGifts(awaited);
         }
 
-        // While gifts are on their way, asks again after longer and longer pauses, until two minutes after the last new one.
+        // Asks again for two minutes after the last new gift, with growing pauses.
         void FollowGifts(string[] awaited)
         {
             var now = api.Realtime;
@@ -244,7 +241,7 @@ namespace Toaba
                 Events.Raise(GiftArrived);
         }
 
-        // Null when another player signed in, or the channel changed, before the answer came.
+        // Null when the player or channel changed meanwhile.
         async Task<LiveValues> LiveNowAsync()
         {
             askAt = null;
@@ -271,12 +268,10 @@ namespace Toaba
         }
 
         /// <summary>
-        /// Asks for the player's channel and downloads a deploy other than the one in use: as
-        /// pending, or as the one in use when none is loaded.
+        /// Downloads the deploy of the player's channel when it isn't the one in use, and uses it when none is.
         /// </summary>
         internal Task CheckAsync(CancellationToken cancellation = default) => checking.RunAsync(cancellation);
 
-        /// <summary>Asks for what live campaigns change for the player.</summary>
         internal Task AskAsync(CancellationToken cancellation = default) => asking.RunAsync(cancellation);
 
         async Task LoadOnceAsync()
@@ -360,7 +355,7 @@ namespace Toaba
             return true;
         }, cancellation);
 
-        // Reads a deploy and makes it the one in use, in place of the pending one. Runs in the store's turn.
+        // Runs in the store's turn.
         async Task UseAsync(GameDataRecord record)
         {
             var read = await ReadAsync(record);
@@ -369,8 +364,7 @@ namespace Toaba
             snapshot = read;
         }
 
-        // Reads a deploy through the types registered now. When it can't, its damaged files are
-        // deleted, so the next download fetches them again.
+        // A failed read deletes the damaged files, so the next download gets them again.
         async Task<GameDataSnapshot> ReadAsync(GameDataRecord record)
         {
             await atStart;
@@ -404,10 +398,9 @@ namespace Toaba
             var channel = await players.ChannelAsync();
             var loaded = IsLoaded;
             var downloaded = await CheckChannelAsync(channel);
-            // A check asked for while this one runs joins it, so this one checks again when the channel changed.
+            // Checks asked for meanwhile joined this one, so it follows a channel change itself.
             while (loaded && channel != players.Channel)
                 downloaded = await CheckChannelAsync(channel = players.Channel);
-            // A first launch's download is the deploy in use; later ones are updates.
             if (downloaded && HasUpdate)
                 Events.Raise(UpdateDownloaded);
         }
@@ -446,7 +439,7 @@ namespace Toaba
             }
         }
 
-        // The deploy in use is the one the channel serves now, under this channel and bookmark. Runs in the store's turn.
+        // Runs in the store's turn.
         Task RelabelInUseAsync(string channel, string bookmark)
         {
             var inUse = snapshot.Record;
@@ -458,7 +451,7 @@ namespace Toaba
             return store.SwitchAsync(Key, relabeled.Hashes(), relabeled);
         }
 
-        // Downloads a deploy and keeps it, or returns why the bookmark looks moved.
+        // Returns an error instead when the bookmark moved meanwhile.
         async Task<(GameDataRecord, ToabaException)> DownloadAsync(string channel, GameDataBookmark bookmark)
         {
             store.CreateFolders();

@@ -6,8 +6,7 @@ using UnityEngine;
 
 namespace Toaba
 {
-    // Work that would stall a frame runs off the main thread, or on it in the browser, which has
-    // no threads and pauses it for a frame now and then instead.
+    // Runs heavy work off the main thread. The browser has no threads, so there the work pauses between frames.
     internal static class Threads
     {
         public static Task<T> Run<T>(Func<T> work) => RunAsync(() => Task.FromResult(work()));
