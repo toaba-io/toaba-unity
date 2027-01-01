@@ -23,10 +23,15 @@ namespace Toaba.Tests
         Foreground foreground;
         ToabaClient client;
         double realtime;
+        TaskCompletionSource<bool> waiting;
         int changes;
+        MemoryStore store;
+        List<string> opened;
+        Action leave;
+        List<Collectibles> completed;
 
         // Gems are currency 1. Packs: 50 costs 20 gems, 51 is free once a day, 52 costs gems and is sold 3 times a
-        // campaign, 53 is only in campaigns, once in each.
+        // campaign, 53 is only in campaigns, once in each. 54 costs dollars, and 55 a currency of a later version.
         [SetUp]
         public void SetUp()
         {
@@ -35,17 +40,27 @@ namespace Toaba.Tests
             backend.SealedParts = new[] { new[] { (53L, Seal(Key, 10, Pack(53, "halloween", null, "campaign", 1))) } };
             backend.Deploy("change_1",
                 (6, 0, new[] { Instance(1), Instance(2) }),
-                (10, 0, new[] { Pack(50, "sword", 20), Pack(51, "daily", null, "day", 1), Pack(52, "chest", 200, "campaign", 3), Dollars(54, "dollars") }));
+                (10, 0, new[] { Pack(50, "sword", 20), Pack(51, "daily", null, "day", 1), Pack(52, "chest", 200, "campaign", 3), Dollars(54, "dollars", new { Type = "money", UsdCents = 499 }), Dollars(55, "euros", new { Type = "money", EurCents = 499 }) }));
             foreground = new Foreground();
             realtime = 1000;
+            waiting = null;
             var api = new ApiClient("pk_test", backend.Server.Url, PassAsync, () => realtime);
-            client = backend.Launch(new MemoryStore(), lifecycle: foreground.Lifecycle, api: api);
-            client.Offers = new OffersService(
-                client.Players, client.Clock, client.GameData, client.State, new Retries(api, client.Players, foreground.Lifecycle),
-                foreground.Lifecycle);
-            client.Clock.Set(Now, realtime, realtime);
+            store = new MemoryStore();
+            opened = new List<string>();
+            leave = null;
+            completed = new List<Collectibles>();
+            Launch(api);
             changes = 0;
             Offers.Changed += () => changes++;
+        }
+
+        void Launch(ApiClient api)
+        {
+            client = backend.Launch(store, lifecycle: foreground.Lifecycle, api: api);
+            client.Offers = new OffersService(
+                client.Players, client.Clock, client.GameData, client.State, new Retries(api, client.Players, foreground.Lifecycle),
+                new SavedValues(store), url => { opened.Add(url); leave?.Invoke(); }, foreground.Lifecycle);
+            client.Clock.Set(Now, realtime, realtime);
         }
 
         [TearDown]
@@ -63,18 +78,17 @@ namespace Toaba.Tests
             ("limit", per == null ? null : new { Count = count, Per = per }),
         }.Where(value => value.Item2 != null).ToArray());
 
-        static Dictionary<string, object> Dollars(long id, string key) => Instance(
-            id, ("k1e2y3g4", key), ("price", new { Type = "money", Amount = 499 }), ("gives", Held(2, 5)));
+        static Dictionary<string, object> Dollars(long id, string key, object price) => Instance(
+            id, ("k1e2y3g4", key), ("price", price), ("gives", Held(2, 5)));
 
         static object Held(long collectible, int quantity) => new[] { new { Collectible = collectible, Quantity = quantity } };
 
         // Waits take no time in the test, and move the game's time on.
-        Awaitable PassAsync(TimeSpan wait, CancellationToken cancellation)
+        async Awaitable PassAsync(TimeSpan wait, CancellationToken cancellation)
         {
+            if (waiting != null)
+                await waiting.Task;
             realtime += wait.TotalSeconds;
-            var done = new AwaitableCompletionSource();
-            done.SetResult();
-            return done.Awaitable;
         }
 
         async Task LoadedAsync()
@@ -391,9 +405,247 @@ namespace Toaba.Tests
         {
             await LoadedAsync();
 
-            Assert.That(Status("dollars").Reason, Is.EqualTo(OfferReason.PriceUnsupported));
-            var error = await Expect.Throws<ToabaException>(async () => await Offers.BuyAsync(Offer("dollars")));
+            Assert.That(Status("euros").Reason, Is.EqualTo(OfferReason.PriceUnsupported));
+            var error = await Expect.Throws<ToabaException>(async () => await Offers.BuyAsync(Offer("euros")));
             Assert.That(error.Code, Is.EqualTo(ErrorCodes.PriceUnsupported));
+        }
+
+        static TestServer.Response Unpaid() => TestServer.Response.Text(201, Json.Serialize(new
+        {
+            Data = new { Id = "order_1", State = "unpaid" },
+            Checkout = new { Type = "url", Url = "https://pay.test/1" },
+        }));
+
+        void Deliver()
+        {
+            backend.OrderState = "delivered";
+            backend.Revision = 4;
+            backend.Collectibles[0] = (1, 600, 4);
+        }
+
+        static async Task<string> BuyDollarsAsync() =>
+            (await Expect.Throws<ToabaException>(async () => await Offers.BuyAsync(Offer("dollars")))).Code;
+
+        [Test]
+        public async Task An_offer_for_real_money_opens_the_page_to_pay_and_returns_once_the_state_has_it()
+        {
+            await LoadedAsync();
+            backend.Orders = _ => Unpaid();
+            Assert.That((Status("dollars").Reason, Offer("dollars").Price.Usd, Offers.PriceText(Offer("dollars")), Offers.PriceText(Offer("sword"))),
+                Is.EqualTo((OfferReason.None, (decimal?)4.99m, "$4.99", (string)null)));
+            waiting = new TaskCompletionSource<bool>();
+
+            var buying = Buy();
+            await Expect.Until(() => opened.Count == 1);
+            foreground.Lifecycle.Changed(false);
+            Deliver();
+            foreground.Lifecycle.Changed(true);
+            waiting.SetResult(true);
+            await buying;
+
+            Assert.That((opened.Single(), Gems), Is.EqualTo(("https://pay.test/1", 600L)));
+            Assert.That(Orders().Single().Body, Does.Contain("\"price\":{\"type\":\"money\",\"usd_cents\":499}"));
+
+            static async Task Buy() => await Offers.BuyAsync(Offer("dollars"));
+        }
+
+        [Test]
+        public async Task A_player_who_comes_back_without_paying_can_pay_later_or_buy_again()
+        {
+            await LoadedAsync();
+            backend.Orders = _ => Unpaid();
+            Offers.Completed += completed.Add;
+
+            Assert.That(await BuyDollarsAsync(), Is.EqualTo(ErrorCodes.PaymentPending));
+            Assert.That(await BuyDollarsAsync(), Is.EqualTo(ErrorCodes.PaymentPending));
+            Assert.That((opened.Count, Keys().Length, completed.Count), Is.EqualTo((2, 2, 0)));
+
+            Deliver();
+            foreground.Resume();
+            await Expect.Until(() => completed.Count == 1);
+            foreground.Resume();
+
+            Assert.That((completed.Single(), Gems), Is.EqualTo((Offer("dollars").Gives, 600L)));
+        }
+
+        [Test]
+        public async Task A_purchase_paid_while_the_game_was_closed_is_told_once_the_state_has_it_even_after_its_campaign()
+        {
+            backend.SealedParts = new[] { new[] { (53L, Seal(Key, 10, Dollars(53, "halloween", new { Type = "money", UsdCents = 499 }))) } };
+            backend.Deploy("change_2", (6, 0, new[] { Instance(1), Instance(2) }), (10, 0, new[] { Pack(50, "sword", 20) }));
+            Live(Midnight);
+            await client.Players.SignInAnonymouslyAsync();
+            await GameData.LoadAsync();
+            backend.Orders = _ => Unpaid();
+            await Expect.Throws<ToabaException>(async () => await Offers.BuyAsync(Offer("halloween")));
+            Deliver();
+            backend.LiveInstances = Array.Empty<(long, string, string)>();
+
+            foreground.Dispose();
+            foreground = new Foreground();
+            Launch(new ApiClient("pk_test", backend.Server.Url, PassAsync, () => realtime));
+            long? gems = null;
+            Offers.Completed += completed.Add;
+            Offers.Completed += _ => gems = Gems;
+            await GameData.LoadAsync();
+            await State.LoadAsync();
+            await Expect.Until(() => gems != null);
+
+            Assert.That((completed.Single().Single().Quantity, gems), Is.EqualTo((5L, (long?)600)));
+        }
+
+        [Test]
+        public async Task A_purchase_waits_for_as_long_as_the_player_is_on_the_page()
+        {
+            await LoadedAsync();
+            backend.Orders = _ => Unpaid();
+            leave = () => foreground.Lifecycle.Changed(false);
+
+            var buying = BuyDollarsAsync();
+            await Expect.Until(() => realtime > 1200);
+
+            Assert.That(buying.IsCompleted, Is.False);
+            foreground.Lifecycle.Changed(true);
+            Assert.That(await buying, Is.EqualTo(ErrorCodes.PaymentPending));
+        }
+
+        [Test]
+        public async Task A_cancelled_purchase_that_is_paid_is_told()
+        {
+            await LoadedAsync();
+            backend.Orders = _ => Unpaid();
+            Offers.Completed += completed.Add;
+            waiting = new TaskCompletionSource<bool>();
+            var cancel = new CancellationTokenSource();
+
+            var buying = Expect.Throws<OperationCanceledException>(async () => await Offers.BuyAsync(Offer("dollars"), cancellation: cancel.Token));
+            await Expect.Until(() => opened.Count == 1);
+            cancel.Cancel();
+            await buying;
+            Deliver();
+            waiting.SetResult(true);
+
+            await Expect.Until(() => completed.Count == 1);
+            Assert.That(Gems, Is.EqualTo(600));
+        }
+
+        [Test]
+        public async Task Buying_again_after_a_paid_purchase_got_no_answer_returns_it_and_tells_it_once()
+        {
+            await LoadedAsync();
+            backend.Orders = _ => Unpaid();
+            Offers.Completed += completed.Add;
+            Deliver();
+            backend.StateDown = true;
+            Assert.That(await BuyDollarsAsync(), Is.EqualTo(ErrorCodes.NetworkError));
+
+            backend.StateDown = false;
+            backend.Orders = _ => TestServer.Response.Text(201, "{\"data\":{\"id\":\"order_1\",\"state\":\"delivered\"}}");
+            await Offers.BuyAsync(Offer("dollars"));
+
+            Assert.That((Keys().Length, completed.Count, store.Values.Values.Any(value => value.Contains("order_1"))), Is.EqualTo((1, 0, false)));
+        }
+
+        [Test]
+        public async Task A_purchase_paid_before_the_game_subscribes_is_told()
+        {
+            await LoadedAsync();
+            backend.Orders = _ => Unpaid();
+            await BuyDollarsAsync();
+            Deliver();
+
+            Offers.Completed += completed.Add;
+
+            await Expect.Until(() => completed.Count == 1);
+        }
+
+        [Test]
+        public async Task An_offer_bought_again_from_Completed_is_told_by_its_own_call()
+        {
+            await LoadedAsync();
+            backend.Orders = _ => Unpaid();
+            waiting = new TaskCompletionSource<bool>();
+            var cancel = new CancellationTokenSource();
+            var cancelled = Expect.Throws<OperationCanceledException>(async () => await Offers.BuyAsync(Offer("dollars"), cancellation: cancel.Token));
+            await Expect.Until(() => opened.Count == 1);
+            cancel.Cancel();
+            await cancelled;
+            Task again = null;
+            async Task BuyAgain() => await Offers.BuyAsync(Offer("dollars"));
+            Offers.Completed += got =>
+            {
+                completed.Add(got);
+                again ??= BuyAgain();
+            };
+
+            Deliver();
+            waiting.SetResult(true);
+            await Expect.Until(() => again != null);
+            await again;
+
+            Assert.That(completed, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task Buying_again_after_a_cancelled_call_opens_the_page_again()
+        {
+            await LoadedAsync();
+            backend.Orders = _ => Unpaid();
+            waiting = new TaskCompletionSource<bool>();
+            var cancel = new CancellationTokenSource();
+            var cancelled = Expect.Throws<OperationCanceledException>(async () => await Offers.BuyAsync(Offer("dollars"), cancellation: cancel.Token));
+            await Expect.Until(() => opened.Count == 1);
+            cancel.Cancel();
+            await cancelled;
+
+            var again = BuyDollarsAsync();
+            await Expect.Until(() => opened.Count == 2);
+            waiting.SetResult(true);
+
+            Assert.That((await again, Orders().Length), Is.EqualTo((ErrorCodes.PaymentPending, 1)));
+        }
+
+        [Test]
+        public async Task A_purchase_delivered_while_buying_again_gets_no_answer_is_told()
+        {
+            await LoadedAsync();
+            backend.Orders = _ => Unpaid();
+            Offers.Completed += completed.Add;
+            Deliver();
+            backend.StateDown = true;
+            await BuyDollarsAsync();
+            backend.StateDown = false;
+            backend.Orders = _ => TestServer.Response.Drop();
+
+            foreground.Resume();
+            Assert.That(await BuyDollarsAsync(), Is.EqualTo(ErrorCodes.NetworkError));
+            foreground.Resume();
+
+            await Expect.Until(() => completed.Count == 1);
+        }
+
+        [Test]
+        public async Task An_order_that_can_no_longer_be_paid_is_forgotten()
+        {
+            await LoadedAsync();
+            Offers.Completed += completed.Add;
+            backend.Orders = _ => Unpaid();
+            await BuyDollarsAsync();
+            backend.OrderState = "expired";
+
+            foreground.Resume();
+            await Expect.Until(() => !store.Values.Values.Any(value => value.Contains("order_1")));
+        }
+
+        [Test]
+        public async Task Real_money_buys_one_at_a_time_and_only_where_it_is_taken()
+        {
+            await LoadedAsync();
+            backend.Orders = _ => TestServer.Response.Text(400, "{\"error\":\"payment_unavailable\"}");
+
+            await Expect.Throws<ArgumentOutOfRangeException>(async () => await Offers.BuyAsync(Offer("dollars"), 2));
+            Assert.That(await BuyDollarsAsync(), Is.EqualTo(ErrorCodes.PaymentUnavailable));
+            Assert.That(opened, Is.Empty);
         }
 
         [Test]

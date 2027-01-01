@@ -70,7 +70,7 @@ namespace Toaba
 
         internal OffersService Offers
         {
-            get => offers ??= new OffersService(Players, Clock, GameData, State, retries, lifecycle);
+            get => offers ??= new OffersService(Players, Clock, GameData, State, retries, savedValues, Application.OpenURL, lifecycle);
             set => offers = value;
         }
 

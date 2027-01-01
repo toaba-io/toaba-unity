@@ -12,22 +12,31 @@ namespace Toaba
         OfferLimit Limit { get; }
     }
 
-    /// <summary>What an offer costs: nothing, or some collectibles.</summary>
+    /// <summary>What an offer costs: nothing, some collectibles or real money.</summary>
     public sealed class OfferPrice
     {
         readonly Collectibles collectibles;
 
-        OfferPrice(bool isFree, Collectibles collectibles)
+        OfferPrice(bool isFree, Collectibles collectibles, long? usdCents)
         {
             IsFree = isFree;
+            UsdCents = usdCents;
             this.collectibles = collectibles;
         }
 
         public bool IsFree { get; }
 
-        internal bool IsSupported => IsFree || collectibles.Count > 0;
+        /// <summary>
+        /// The price in US dollars; null when the offer isn't sold for real money. <see cref="Offers.PriceText"/> has the
+        /// text to show.
+        /// </summary>
+        public decimal? Usd => UsdCents / 100m;
 
-        /// <summary>The collectibles it costs; empty when free.</summary>
+        internal long? UsdCents { get; }
+
+        internal bool IsSupported => IsFree || collectibles.Count > 0 || UsdCents != null;
+
+        /// <summary>The collectibles it costs; empty when it's free or sold for real money.</summary>
         /// <exception cref="ToabaException"><c>price_unsupported</c> when this version of the SDK can't read the price.</exception>
         public Collectibles Collectibles => IsSupported
             ? collectibles
@@ -39,7 +48,10 @@ namespace Toaba
         {
             var price = value.Component() ?? GameDataRow.Empty;
             var type = price.Value("type").Text();
-            return new OfferPrice(type == "free", type == "collectibles" ? Collectibles.Of(price.Required("collectibles")) : default);
+            return new OfferPrice(
+                type == "free",
+                type == "collectibles" ? Collectibles.Of(price.Required("collectibles")) : default,
+                type == "money" ? price.Required("usd_cents").Integer() : null);
         }
     }
 

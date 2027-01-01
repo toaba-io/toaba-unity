@@ -387,6 +387,22 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task ResumeAsync_asks_a_call_once_while_the_player_is_away()
+        {
+            using var foreground = new Foreground();
+            await players.SignInAnonymouslyAsync();
+            backend.Functions = _ => TestServer.Response.Text(503, "{\"error\":\"service_unavailable\"}");
+            await Expect.Throws<ToabaException>(async () => await Functions.CallAsync("daily"));
+            backend.Server.ClearRequests();
+            var service = Service(Instant.Wait(waits), lifecycle: foreground.Lifecycle);
+            foreground.Lifecycle.Changed(false);
+
+            await service.ResumeAsync();
+
+            Assert.That(FunctionCalls(), Has.Length.EqualTo(1));
+        }
+
+        [Test]
         public async Task ResumeAsync_asks_each_call_once_and_stops_when_there_is_no_connection()
         {
             await players.SignInAnonymouslyAsync();

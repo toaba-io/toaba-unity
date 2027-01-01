@@ -9,13 +9,45 @@ namespace Toaba
         public OrderRow Data;
         public ChangedState PlayerState;
         public PurchaseCount PurchaseCount;
+
+        /// <summary>Where the player pays; null when there is nothing to pay.</summary>
+        public Checkout Checkout;
+    }
+
+    [Preserve]
+    internal sealed class Checkout
+    {
+        public string Url;
     }
 
     [Preserve]
     internal sealed class OrderRow
     {
+        public string Id;
         public string State;
         public string Reason;
+        public GivenRow[] Gives = Array.Empty<GivenRow>();
+
+        public const string Unpaid = "unpaid";
+        public const string Pending = "pending";
+        public const string Delivered = "delivered";
+
+        /// <summary>The error that says where an order that isn't delivered stands.</summary>
+        public static ToabaException Undelivered(OrderRow order) => order?.State switch
+        {
+            Unpaid => new ToabaException(ErrorCodes.PaymentPending, "The player hasn't paid yet."),
+            "expired" => new ToabaException(ErrorCodes.PaymentExpired, "The order can no longer be paid."),
+            // Toaba gives no reason when the player was deleted.
+            "refused" => new ToabaException(order.Reason ?? ErrorCodes.NotSignedIn, "The purchase was refused, and nothing was taken."),
+            _ => new ToabaException(ErrorCodes.OrderPending, "The purchase isn't finished yet."),
+        };
+    }
+
+    [Preserve]
+    internal sealed class GivenRow
+    {
+        public long Collectible;
+        public long Quantity;
     }
 
     [Preserve]

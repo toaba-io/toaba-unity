@@ -139,6 +139,9 @@ namespace Toaba.Tests
         /// <summary>Holds the answers to what the player bought of limited offers until it is done.</summary>
         public Task CountsHeld;
 
+        /// <summary>The state of <c>order_1</c>.</summary>
+        public string OrderState = "unpaid";
+
         /// <summary>Answers orders.</summary>
         public Func<TestServer.Request, TestServer.Response> Orders = _ => TestServer.Response.Text(400, "{\"error\":\"offer_not_live\"}");
 
@@ -315,6 +318,8 @@ namespace Toaba.Tests
                 return LiveNow();
             if (path.StartsWith("/v1/functions/"))
                 return Functions(request);
+            if (path == OffersPath + "/orders/order_1")
+                return TestServer.Response.Text(200, Json.Serialize(new { Data = new { Id = "order_1", State = OrderState, Gives = new[] { new { Collectible = 2, Quantity = 5 } } } }));
             if (path == OffersPath + "/orders")
                 return Orders(request);
             if (path == OffersPath)

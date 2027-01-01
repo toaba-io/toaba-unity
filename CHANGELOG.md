@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0
+
+- `Offers.BuyAsync` buys offers for real money, on a page in the browser.
+- `OfferPrice.Usd` and `Offers.PriceText`: an offer's price in real money.
+- `Offers.Completed`: raised with what the player got when they pay later.
+
 ## 0.13.1
 
 - Journeys that a purchase starts are live right after it.

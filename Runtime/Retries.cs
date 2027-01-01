@@ -20,6 +20,9 @@ namespace Toaba
         double? leftAt; // in ApiClient.Realtime seconds
         double awaySeconds;
 
+        /// <summary>How many times the player came back to the game.</summary>
+        public int Returns { get; private set; }
+
         public Retries(ApiClient api, PlayersService players, AppLifecycle lifecycle = null)
         {
             this.api = api;
@@ -29,6 +32,7 @@ namespace Toaba
             lifecycle.Paused += () => leftAt = api.Realtime;
             lifecycle.Resumed += () =>
             {
+                Returns++;
                 (awaySeconds, leftAt) = (api.Realtime - ForegroundSeconds, null);
                 var returned = untilReturn;
                 untilReturn = new CancellationTokenSource();
@@ -40,7 +44,8 @@ namespace Toaba
 
         /// <summary>
         /// Repeats <paramref name="send"/> while its error is <paramref name="unanswered"/>, for up to
-        /// <paramref name="seconds"/> in the foreground. Stops with <c>network_error</c> when another player signs in.
+        /// <paramref name="seconds"/> in the foreground; 0 sends it once. Stops with <c>network_error</c>
+        /// when another player signs in.
         /// </summary>
         public async Awaitable<T> RunAsync<T>(
             string player, Func<Awaitable<T>> send, Func<ToabaException, bool> unanswered, double seconds, CancellationToken cancellation = default)
@@ -58,7 +63,7 @@ namespace Toaba
                 catch (ToabaException error) when (unanswered(error))
                 {
                     var pause = Math.Min(Math.Pow(2, sent), LongestPauseSeconds) * (1 + random.NextDouble()) / 2;
-                    if (ForegroundSeconds - start + pause > seconds)
+                    if ((leftAt == null || seconds == 0) && ForegroundSeconds - start + pause > seconds)
                         throw;
                     await PauseAsync(TimeSpan.FromSeconds(pause), returned, cancellation);
                 }

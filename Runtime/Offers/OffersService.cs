@@ -11,7 +11,7 @@ namespace Toaba
 {
     internal sealed class OffersService
     {
-        const string Path = "/v1/offers/players/me/orders";
+        internal const string Path = "/v1/offers/players/me/orders";
 
         readonly PlayersService players;
         readonly ClockService clock;
@@ -19,20 +19,36 @@ namespace Toaba
         readonly StateService state;
         readonly Retries retries;
         readonly PurchaseCounts counts;
-        readonly Dictionary<(string Player, string Order), (SharedTask Sending, long? BoughtBefore)> unfinished =
-            new Dictionary<(string, string), (SharedTask, long?)>();
+        readonly Dictionary<(string Player, string Order), Purchase> unfinished = new Dictionary<(string, string), Purchase>();
+        readonly UnpaidOrders unpaid;
+        readonly Action<string> open;
         DateTimeOffset? nextChange;
 
         public event Action Changed;
 
+        public event Action<Collectibles> Completed
+        {
+            add => unpaid.Completed += value;
+            remove => unpaid.Completed -= value;
+        }
+
         internal OffersService(
-            PlayersService players, ClockService clock, GameDataService gameData, StateService state, Retries retries, AppLifecycle lifecycle)
+            PlayersService players,
+            ClockService clock,
+            GameDataService gameData,
+            StateService state,
+            Retries retries,
+            SavedValues savedValues,
+            Action<string> open,
+            AppLifecycle lifecycle)
         {
             this.players = players;
             this.clock = clock;
             this.gameData = gameData;
             this.state = state;
             this.retries = retries;
+            this.open = open;
+            unpaid = new UnpaidOrders(players, gameData, state, retries, savedValues, Delivered, lifecycle);
             counts = new PurchaseCounts(players, retries);
             counts.Changed += Raise;
             clock.Synced += Raise;
@@ -72,22 +88,40 @@ namespace Toaba
         {
             if (quantity < 1)
                 throw new ArgumentOutOfRangeException(nameof(quantity), quantity, "A quantity is at least 1.");
+            if (quantity > 1 && offer.Price.Usd != null)
+                throw new ArgumentOutOfRangeException(nameof(quantity), quantity, "An offer for real money is bought one at a time.");
             cancellation.ThrowIfCancellationRequested();
             var order = Json.Serialize(OrderOf(offer, quantity));
             var id = (await players.SignedInPlayerAsync(), order);
             var bought = state.IsLoaded ? state.Snapshot.Bought(offer) : (long?)null;
             if (!unfinished.TryGetValue(id, out var purchase) || !purchase.Sending.Running && bought > purchase.BoughtBefore)
+                unfinished[id] = purchase = Start(id, offer, bought);
+            // No call waits for it any more, so the player may have closed the page.
+            else if (purchase.Sending.Running && purchase.Waiting == 0 && purchase.Unpaid != null)
+                open(purchase.Unpaid.Checkout.Url);
+            purchase.Waiting++;
+            try
             {
-                var key = Guid.NewGuid().ToString();
-                unfinished[id] = purchase = (new SharedTask(() => FinishAsync(id, key, offer)), bought);
+                await purchase.Sending.RunAsync(cancellation);
             }
-            await purchase.Sending.RunAsync(cancellation);
+            finally
+            {
+                purchase.Waiting--;
+            }
+        }
+
+        Purchase Start((string Player, string Order) id, IOffer offer, long? bought)
+        {
+            var purchase = new Purchase { Key = Guid.NewGuid().ToString(), BoughtBefore = bought };
+            purchase.Sending = new SharedTask(() => FinishAsync(id, purchase, offer));
+            return purchase;
         }
 
         internal void GameDataUsed()
         {
             if (!counts.AreLoaded)
                 ReadCounts();
+            unpaid.FollowWhenReady();
             Raise();
         }
 
@@ -115,25 +149,37 @@ namespace Toaba
                 counts.Read();
         }
 
-        async Task FinishAsync((string Player, string Order) id, string key, IOffer offer)
+        async Task FinishAsync((string Player, string Order) id, Purchase purchase, IOffer offer)
         {
             try
             {
-                var answer = await retries.RunAsync(id.Player, () => SendAsync(id.Player, id.Order, key), Unanswered, Retries.CallSeconds);
-                unfinished.Remove(id);
-                counts.Add(id.Player, answer.PurchaseCount);
-                gameData.AskNow();
-                Raise();
+                var answer = await retries.RunAsync(id.Player, () => SendAsync(id.Player, id.Order, purchase.Key), Unanswered, Retries.CallSeconds);
+                if (answer.Checkout == null)
+                {
+                    unpaid.Remove(id.Player, answer.Data.Id);
+                    Bought(id.Player, answer.PurchaseCount);
+                }
+                else
+                {
+                    purchase.Unpaid = answer;
+                    unpaid.Add(id.Player, answer.Data.Id);
+                    open(answer.Checkout.Url);
+                    await unpaid.FollowAsync(id.Player, answer.Data.Id);
+                }
+                Forget(id, purchase);
             }
             catch (ToabaException error) when (Unanswered(error))
             {
+                // Saved again, so Completed tells it if it was delivered meanwhile.
+                if (purchase.Unpaid != null && IsUnfinished(id, purchase))
+                    unpaid.Add(id.Player, purchase.Unpaid.Data.Id);
                 if (offer.Limit != null)
                     counts.ReadAgain();
                 throw new ToabaException(ErrorCodes.NetworkError, $"The purchase got no answer ({error.Code}: {error.Message}).");
             }
             catch (ToabaException error) when (Declined(error))
             {
-                unfinished.Remove(id);
+                Forget(id, purchase);
                 CatchUpAfter(error.Code, offer);
                 throw;
             }
@@ -146,15 +192,44 @@ namespace Toaba
                 new RequestOptions { Headers = new Dictionary<string, string> { ["Idempotency-Key"] = key } })).Body<PurchaseAnswer>();
             switch (answer.Data?.State)
             {
-                case "delivered":
+                case OrderRow.Delivered:
                     await state.ChangedAsync(player, answer.PlayerState);
                     return answer;
-                case "refused":
-                    // Toaba gives no reason when the player was deleted.
-                    throw new ToabaException(answer.Data.Reason ?? ErrorCodes.NotSignedIn, "The purchase was refused, and nothing was taken.");
+                case OrderRow.Unpaid:
+                    return answer;
                 default:
-                    throw new ToabaException(ErrorCodes.OrderPending, "The purchase isn't finished yet.");
+                    throw OrderRow.Undelivered(answer.Data);
             }
+        }
+
+        void Bought(string player, PurchaseCount count)
+        {
+            counts.Add(player, count);
+            gameData.AskNow();
+            Raise();
+        }
+
+        /// <summary>After the state has an order paid with real money. Returns whether a call waits for it.</summary>
+        bool Delivered(string player, string orderId)
+        {
+            Bought(player, null);
+            ReadCounts();
+            var (id, purchase) = unfinished.FirstOrDefault(one => one.Value.Unpaid?.Data.Id == orderId);
+            if (purchase?.Waiting > 0)
+                return true;
+            if (purchase != null)
+                unfinished.Remove(id);
+            return false;
+        }
+
+        bool IsUnfinished((string Player, string Order) id, Purchase purchase) =>
+            unfinished.TryGetValue(id, out var current) && current == purchase;
+
+        // The same offer may be bought again before the first purchase gets here.
+        void Forget((string Player, string Order) id, Purchase purchase)
+        {
+            if (IsUnfinished(id, purchase))
+                unfinished.Remove(id);
         }
 
         void CatchUpAfter(string code, IOffer offer)
@@ -172,16 +247,35 @@ namespace Toaba
             || error.Status >= 500;
 
         static bool Declined(ToabaException error) =>
-            error.Code is ErrorCodes.SoldOut or ErrorCodes.InsufficientQuantity or ErrorCodes.OfferChanged or ErrorCodes.OfferNotLive;
+            error.Code is ErrorCodes.PaymentPending or ErrorCodes.PaymentExpired or ErrorCodes.PaymentUnavailable
+                or ErrorCodes.SoldOut or ErrorCodes.InsufficientQuantity or ErrorCodes.OfferChanged or ErrorCodes.OfferNotLive;
 
         static object OrderOf(IOffer offer, int quantity) => new
         {
             Offer = offer.Number,
             Quantity = quantity,
-            Price = offer.Price.IsFree ? (object)new { Type = "free" } : new { Type = "collectibles", Collectibles = Rows(offer.Price.Collectibles) },
+            Price = PriceOf(offer.Price),
             Gives = Rows(offer.Gives),
         };
 
+        static object PriceOf(OfferPrice price) =>
+            price.IsFree ? new { Type = "free" }
+            : price.UsdCents is { } cents ? new { Type = "money", UsdCents = cents }
+            : (object)new { Type = "collectibles", Collectibles = Rows(price.Collectibles) };
+
         static object Rows(Collectibles collectibles) => collectibles.Select(held => new { Collectible = held.Number, held.Quantity });
+
+        sealed class Purchase
+        {
+            public string Key;
+            public long? BoughtBefore;
+            public SharedTask Sending;
+
+            /// <summary>Its order and where to pay for it, when it costs real money.</summary>
+            public PurchaseAnswer Unpaid;
+
+            /// <summary>How many calls of the game wait for it.</summary>
+            public int Waiting;
+        }
     }
 }

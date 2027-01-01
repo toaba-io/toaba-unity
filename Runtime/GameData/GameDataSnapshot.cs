@@ -23,8 +23,16 @@ namespace Toaba
             Deploy = deploy;
         }
 
-        public IEnumerable<IOffer> Offers() =>
-            (Deploy.Documents(typeof(IOffer)) ?? Array.Empty<IGameDataDocuments>()).SelectMany(table => table.All).Cast<IOffer>();
+        public IEnumerable<IOffer> Offers() => All<IOffer>();
+
+        IEnumerable<T> All<T>() =>
+            (Deploy.Documents(typeof(T)) ?? Array.Empty<IGameDataDocuments>()).SelectMany(table => table.All).Cast<T>();
+
+        /// <summary>The rows as collectibles, without those the game data no longer has.</summary>
+        public Collectibles Collectibles(IEnumerable<GivenRow> rows) => new Collectibles(
+            rows
+                .Join(All<ICollectible>(), row => row.Collectible, collectible => collectible.Number, (row, collectible) => (collectible, row.Quantity))
+                .ToArray());
 
         /// <summary>The offer's campaign, or null for one that is always sold.</summary>
         public GivenInstance Given(long offer) => Deploy.Live.Instances.FirstOrDefault(given => given.Instance == offer);

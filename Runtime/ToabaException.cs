@@ -139,6 +139,17 @@ namespace Toaba
         /// </summary>
         public const string OfferNotLive = "offer_not_live";
 
+        /// <summary>
+        /// The player hasn't paid yet. They still can, on the same page, until they buy the offer again or a day passes.
+        /// </summary>
+        public const string PaymentPending = "payment_pending";
+
+        /// <summary>The order wasn't paid in time, or the player bought the offer again. They can buy it again.</summary>
+        public const string PaymentExpired = "payment_expired";
+
+        /// <summary>Offers for real money aren't sold on the player's channel. Turn on test payments in the dashboard to try one.</summary>
+        public const string PaymentUnavailable = "payment_unavailable";
+
         /// <summary>The player's state was read before <see cref="State.LoadAsync"/> completed.</summary>
         public const string StateNotLoaded = "state_not_loaded";
 
