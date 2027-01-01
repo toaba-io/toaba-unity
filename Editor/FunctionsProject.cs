@@ -22,7 +22,7 @@ namespace Toaba.Editor
         internal const string Sample = "Greetings.cs";
         const string Excluded = "Functions.asmdef";
         const string Props = "Directory.Build.props";
-        const string PackageVersion = "0.7.0";
+        const string PackageVersion = "0.8.0";
         const string Description = "Temp/ToabaFunctions.json";
 
         const string ProjectFile = @"<Project Sdk=""Microsoft.NET.Sdk"">

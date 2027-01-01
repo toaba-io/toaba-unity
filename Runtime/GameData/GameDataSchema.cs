@@ -42,7 +42,7 @@ namespace Toaba
                     registered?.Refusal ?? $"{type.Name} isn't registered. Generate the game data code again.");
 
         /// <summary>The counter of how many of the offer a player ever bought.</summary>
-        internal static PlayerCounter Bought(IOffer offer) => new PlayerCounter(Find(offer.GetType()).OfferCounters.Value.Bought, offer.Number);
+        internal static PlayerCounter Bought(IOffer offer) => new PlayerCounter(Find(offer.GetType()).BoughtCounter.Value, offer.Number);
 
         static string Repeated(GameDataType[] types)
         {
@@ -73,8 +73,8 @@ namespace Toaba
         internal Type Type { get; }
         internal Func<GameDataRow, PlayerData> ReadRecord { get; }
 
-        /// <summary>The numbers of the two counters every offer has: how many a player ever bought, and how many towards its limit.</summary>
-        internal (long Bought, long LimitCount)? OfferCounters { get; private set; }
+        /// <summary>The number of the counter every offer has: how many a player ever bought.</summary>
+        internal long? BoughtCounter { get; private set; }
 
         /// <summary>A document or collectible template, read with <paramref name="read"/>, found by the text parameter <paramref name="key"/> when it has one.</summary>
         public static GameDataType Document<T>(long template, string name, Func<GameDataRow, T> read, string key = null)
@@ -86,14 +86,14 @@ namespace Toaba
         }
 
         /// <summary>
-        /// An offer template, as <see cref="Document{T}"/>, with the numbers of the counters every offer has:
-        /// how many a player ever bought, and how many towards its limit.
+        /// An offer template, as <see cref="Document{T}"/>, with the number of the counter every offer has:
+        /// how many a player ever bought.
         /// </summary>
-        public static GameDataType Offer<T>(long template, string name, Func<GameDataRow, T> read, long bought, long limitCount, string key = null)
+        public static GameDataType Offer<T>(long template, string name, Func<GameDataRow, T> read, long bought, string key = null)
             where T : GameDataDocument, IOffer
         {
             var type = Document(template, name, read, key);
-            type.OfferCounters = (bought, limitCount);
+            type.BoughtCounter = bought;
             return type;
         }
 

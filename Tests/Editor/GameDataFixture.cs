@@ -108,7 +108,7 @@ namespace Toaba.Tests.GameDefinitions
             global::Toaba.GameDataType.Singleton<Settings>(4, "Settings", global::Toaba.Tests.GameDefinitions.Settings.Read),
             global::Toaba.GameDataType.Document<Currency>(6, "Currency", global::Toaba.Tests.GameDefinitions.Currency.Read),
             global::Toaba.GameDataType.Document<Shard>(7, "Shard", global::Toaba.Tests.GameDefinitions.Shard.Read),
-            global::Toaba.GameDataType.Offer<GemPack>(10, "GemPack", global::Toaba.Tests.GameDefinitions.GemPack.Read, bought: 19, limitCount: 20, key: "k1e2y3g4"));
+            global::Toaba.GameDataType.Offer<GemPack>(10, "GemPack", global::Toaba.Tests.GameDefinitions.GemPack.Read, bought: 19, key: "k1e2y3g4"));
 
         internal static Rarity Rarity_Of(string id, Rarity absent = default) => id switch
         {

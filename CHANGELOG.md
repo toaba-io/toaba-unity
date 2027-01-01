@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0
+
+- An offer has one counter, `bought`.
+- New functions projects use `Toaba.Functions` 0.8.0.
+- Breaking: regenerate your game data code.
+
 ## 0.11.0
 
 - Collectibles replace ownable items: `IOwnable` is now `ICollectible`.
