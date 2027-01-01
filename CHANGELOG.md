@@ -8,6 +8,7 @@
 - Function calls continue after a long time in the background.
 - `ResumedCall.Result<string>` returns a text answer as it is.
 - A request is never sent as a player who signed in since.
+- An answer cut short throws `unexpected_response`.
 
 ## 0.12.0
 

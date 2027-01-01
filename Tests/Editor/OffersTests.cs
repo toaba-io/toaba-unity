@@ -449,7 +449,7 @@ namespace Toaba.Tests
             backend.PurchaseCounts.Clear();
             backend.PlayerId = "pl_2";
             await client.Players.SignInAnonymouslyAsync();
-            await Expect.Until(() => Status("daily") == (OfferReason.None, 1));
+            await Expect.Until(() => State.IsLoaded && Status("daily") == (OfferReason.None, 1));
             held.SetResult(true);
         }
     }

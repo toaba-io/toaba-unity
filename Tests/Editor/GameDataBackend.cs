@@ -74,6 +74,9 @@ namespace Toaba.Tests
         /// <summary>The list, collectibles, counters or records, that answers 503, or null for none.</summary>
         public string FailingList;
 
+        /// <summary>The list whose answer is empty, as when the connection is cut, or null for none.</summary>
+        public string EmptyList;
+
         /// <summary>When set, a list request is answered as it reaches Toaba, once this completes.</summary>
         public TaskCompletionSource<bool> ListHeld;
 
@@ -272,6 +275,8 @@ namespace Toaba.Tests
         {
             if (FailingList == list)
                 return TestServer.Response.Text(503, "{\"error\":\"service_unavailable\"}");
+            if (EmptyList == list)
+                return TestServer.Response.Text(200, "");
             var query = ApiClient.ParseQuery(request.Target);
             var after = query["filter"] is { } filter ? long.Parse(filter.Substring("state_revision > ".Length)) : 0;
             var start = int.Parse(query["page_token"] ?? "0");

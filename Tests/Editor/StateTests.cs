@@ -202,6 +202,17 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task An_answer_cut_short_while_loading_is_an_unexpected_response()
+        {
+            await SignedInAsync();
+            backend.EmptyList = "counters";
+
+            var error = await Expect.Throws<ToabaException>(async () => await State.LoadAsync());
+
+            Assert.That(error.Code, Is.EqualTo(ErrorCodes.UnexpectedResponse));
+        }
+
+        [Test]
         public async Task Loading_while_signed_out_throws_not_signed_in()
         {
             var error = await Expect.Throws<ToabaException>(async () => await State.LoadAsync());

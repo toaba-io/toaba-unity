@@ -374,10 +374,15 @@ namespace Toaba.Http
             ETag = etag;
         }
 
-        public T Data<T>() => Body<Envelope<T>>() is { } envelope ? envelope.Data : throw Unreadable();
+        public T Data<T>() => Body<Envelope<T>>().Data;
 
         /// <summary>For answers without a data envelope.</summary>
-        public T Body<T>()
+        public T Body<T>() => Read<T>() is { } read ? read : throw Unreadable();
+
+        /// <summary>The body as it came for <c>string</c>, and read as <typeparamref name="T"/> otherwise.</summary>
+        public T TextOrBody<T>() => typeof(T) == typeof(string) ? (T)(object)body : Read<T>();
+
+        T Read<T>()
         {
             try
             {
@@ -388,9 +393,6 @@ namespace Toaba.Http
                 throw Unreadable();
             }
         }
-
-        /// <summary>The body as it came for <c>string</c>, and read as <typeparamref name="T"/> otherwise.</summary>
-        public T TextOrBody<T>() => typeof(T) == typeof(string) ? (T)(object)body : Body<T>();
 
         ToabaException Unreadable() =>
             new ToabaException(ErrorCodes.UnexpectedResponse, $"Couldn't read Toaba's answer ({Status})", Status);

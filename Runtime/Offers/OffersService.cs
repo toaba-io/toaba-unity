@@ -145,7 +145,7 @@ namespace Toaba
             var answer = (await players.SendAuthorizedAsync(
                 "POST", Path, new JRaw(order), CancellationToken.None,
                 new RequestOptions { Headers = new Dictionary<string, string> { ["Idempotency-Key"] = key } })).Body<PurchaseAnswer>();
-            switch (answer?.Data?.State)
+            switch (answer.Data?.State)
             {
                 case "delivered":
                     await state.ChangedAsync(player, answer.PlayerState);
