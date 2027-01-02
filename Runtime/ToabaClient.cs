@@ -33,7 +33,18 @@ namespace Toaba
         public PlayersService Players { get; }
 
         /// <summary>The app's status. The first use of it or <see cref="Clock"/> starts syncing.</summary>
-        public StatusService Status => status ??= new StatusService(AppId, api, lifecycle: lifecycle);
+        public StatusService Status
+        {
+            get
+            {
+                if (status == null)
+                {
+                    status = new StatusService(AppId, api, lifecycle: lifecycle, connected: () => live?.IsConnected == true);
+                    live?.Follow("toaba.status.changed", status.SyncAgainAsync);
+                }
+                return status;
+            }
+        }
 
         /// <summary>The app's time from Toaba, synced with <see cref="Status"/>.</summary>
         public ClockService Clock => Status.Clock;
@@ -92,12 +103,12 @@ namespace Toaba
         {
         }
 
-        internal ToabaClient(string appId, ApiClient api, ISecureStore store, IBrowser browser = null)
+        internal ToabaClient(string appId, ApiClient api, ISecureStore store, IBrowser browser = null, AppLifecycle lifecycle = null)
         {
             AppId = appId;
             this.api = api;
             savedValues = new SavedValues(store ?? SecureStore.ForPlatform(appId));
-            lifecycle = Application.isPlaying ? AppLifecycle.Create() : null;
+            this.lifecycle = lifecycle ??= Application.isPlaying ? AppLifecycle.Create() : null;
             Players = new PlayersService(api.WithHeaders(ClientContext.Headers()), savedValues, browser, lifecycle);
             retries = new Retries(api, Players, lifecycle);
             live = lifecycle == null ? null : new LiveUpdates(Players, api, () => status?.Clock, lifecycle);

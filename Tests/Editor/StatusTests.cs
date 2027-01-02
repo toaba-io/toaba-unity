@@ -16,6 +16,7 @@ namespace Toaba.Tests
         TestServer server;
         double seconds;
         bool slow;
+        bool connected;
         DateTimeOffset device;
         StatusService status;
         ClockService clock;
@@ -25,7 +26,7 @@ namespace Toaba.Tests
         {
             server = new TestServer();
             seconds = 1000;
-            slow = false;
+            slow = connected = false;
             device = new DateTimeOffset(2001, 1, 1, 0, 0, 0, TimeSpan.Zero);
             Launch(gameVersion: "1.3.0");
         }
@@ -34,7 +35,7 @@ namespace Toaba.Tests
         {
             // While slow, each read of real time moves it 4 s, so a request takes 4 s.
             var api = new ApiClient("pk_test", server.Url, realtime: () => slow ? seconds += 4 : seconds);
-            status = new StatusService("app_1", api, () => device, gameVersion);
+            status = new StatusService("app_1", api, () => device, gameVersion, connected: () => connected);
             clock = status.Clock;
         }
 
@@ -42,7 +43,7 @@ namespace Toaba.Tests
         public void TearDown() => server.Dispose();
 
         // A null leaves the field out.
-        void Answer(DateTimeOffset time, bool? maintenance = false, string minVersion = null, int? utcOffsetMinutes = null) =>
+        TestServer.Response Answer(DateTimeOffset time, bool? maintenance = false, string minVersion = null, int? utcOffsetMinutes = null) =>
             server.Answer(200, Json.Serialize(new
             {
                 Data = new
@@ -283,6 +284,63 @@ namespace Toaba.Tests
             status.Poll(foreground: true);
             Assert.That(status.Syncing, Is.True);
             await clock.SyncAsync();
+        }
+
+        [Test]
+        public async Task While_connected_a_synced_status_isnt_polled()
+        {
+            connected = true;
+            Fail();
+            await Expect.Throws<ToabaException>(async () => await clock.SyncAsync());
+            seconds += 2;
+            Answer(ServerTime);
+            status.Poll(foreground: true);
+            Assert.That(status.Syncing, Is.True);
+            await clock.SyncAsync();
+
+            seconds += 3600;
+            status.Poll(foreground: true);
+            Assert.That(status.Syncing, Is.False);
+
+            connected = false;
+            status.Poll(foreground: true);
+            Assert.That(status.Syncing, Is.False, "right after the connection is lost");
+            seconds += 300;
+            Answer(ServerTime.AddHours(1));
+            status.Poll(foreground: true);
+            Assert.That(status.Syncing, Is.True);
+            await clock.SyncAsync();
+        }
+
+        [Test]
+        public async Task A_sync_that_fails_while_connected_is_polled_for()
+        {
+            await SyncAt(ServerTime);
+            connected = true;
+            Fail();
+            await Expect.Throws<ToabaException>(async () => await status.SyncAgainAsync());
+
+            seconds += 300;
+            Answer(ServerTime.AddMinutes(5));
+            status.Poll(foreground: true);
+            Assert.That(status.Syncing, Is.True);
+            await clock.SyncAsync();
+        }
+
+        [Test]
+        public async Task Syncing_again_doesnt_join_a_sync_from_before_the_change()
+        {
+            var held = new TaskCompletionSource<bool>();
+            Answer(ServerTime, maintenance: false).After = held.Task;
+            Answer(ServerTime, maintenance: true);
+            var before = clock.SyncAsync();
+            await Expect.Until(() => server.Requests.Count == 1);
+
+            await status.SyncAgainAsync();
+            held.SetResult(true);
+            await before;
+
+            Assert.That(status.InMaintenance, Is.True);
         }
 
         [Test]

@@ -4,6 +4,7 @@
 
 - `Mailbox`: the player's mail, such as news and gifts.
 - `Mailbox.Arrived`: raised for each mail that arrives while the game runs, within moments of it being sent.
+- `Status`: maintenance and the minimum version reach a signed-in player within seconds. While connected, the SDK no longer asks every 5 minutes.
 - `Mailbox.MarkReadAsync` and `Mailbox.DeleteAsync`: show right away, and go back if the call fails.
 
 ## 0.14.0

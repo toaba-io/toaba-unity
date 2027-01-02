@@ -62,10 +62,12 @@ namespace Toaba.Tests
             new Thread(Serve) { IsBackground = true }.Start();
         }
 
-        public void Answer(int status, string body, params (string Name, string Value)[] headers)
+        public Response Answer(int status, string body, params (string Name, string Value)[] headers)
         {
+            var answer = Response.Text(status, body, headers);
             lock (answers)
-                answers.Enqueue(Response.Text(status, body, headers));
+                answers.Enqueue(answer);
+            return answer;
         }
 
         public void AnswerNotFound()

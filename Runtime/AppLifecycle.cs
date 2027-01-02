@@ -24,7 +24,7 @@ namespace Toaba
             return host.AddComponent<AppLifecycle>();
         }
 
-        void Update() => Updated?.Invoke();
+        internal void Update() => Updated?.Invoke();
 
         void OnDestroy() => Destroyed?.Invoke();
 

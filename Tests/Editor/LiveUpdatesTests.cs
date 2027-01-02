@@ -179,6 +179,24 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task A_welcome_without_a_refresh_reads_only_what_failed()
+        {
+            await ConnectedAsync();
+            failure = new ToabaException(ErrorCodes.NetworkError, "offline");
+            Receive(Signal());
+            foreach (var expected in new[] { 1, 0 })
+            {
+                Socket.Ended = true;
+                live.Poll();
+                Pass(20);
+                await OpenedAsync(sockets.Count + 1);
+                (failure, reads) = (null, 0);
+                Receive("{\"type\":\"welcome\",\"refresh\":false}");
+                Assert.That(reads, Is.EqualTo(expected));
+            }
+        }
+
+        [Test]
         public async Task A_lost_connection_is_replaced_and_everything_read_again()
         {
             await ConnectedAsync();
@@ -220,6 +238,67 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task A_connection_that_lived_on_while_the_game_stood_still_is_kept()
+        {
+            await ConnectedAsync();
+
+            realtime += 600;
+            Socket.Incoming.Enqueue(LiveMessage.Ping);
+            Socket.Incoming.Enqueue(Signal());
+            foreground.Resume();
+            live.Poll();
+
+            Assert.That((Socket.IsClosed, Tickets, reads), Is.EqualTo((false, 1, 1)));
+            Assert.That(Socket.Sent, Is.EqualTo(new[] { LiveMessage.Ping }));
+        }
+
+        [Test]
+        public async Task The_client_has_mail_and_status_read_again_and_stops_polling()
+        {
+            using var server = new LiveServer();
+            var usual = backend.Server.Respond;
+            backend.Server.Respond = request => request.Path.EndsWith("/status")
+                ? TestServer.Response.Text(200, "{\"data\":{\"server_time\":\"2027-01-02T12:00:00Z\"}}")
+                : usual(request);
+            backend.Mails = _ => TestServer.Response.Text(200, "{\"data\":[],\"next_page_token\":\"\"}");
+            backend.Tickets = () => TestServer.Response.Text(201, $"{{\"data\":{{\"ticket\":\"t_1\",\"url\":\"{server.Url}\"}}}}");
+            var api = new ApiClient("pk_test", backend.Server.Url, realtime: () => realtime);
+            var client = new ToabaClient("app_1", api, new MemoryStore(), lifecycle: foreground.Lifecycle);
+            int Requests(string end) => backend.Server.Requests.Count(request => request.Path.EndsWith(end));
+            async Task ReadAsync(int mails, int statuses) => await Expect.Until(() =>
+            {
+                foreground.Lifecycle.Update();
+                return (Requests("/mails"), Requests("/status")) == (mails, statuses);
+            });
+            await client.Players.SignInAnonymouslyAsync();
+            await client.Mailbox.LoadAsync();
+            await ReadAsync(1, 1);
+            await Expect.Until(() =>
+            {
+                foreground.Lifecycle.Update();
+                return server.Received.Count == 1;
+            });
+
+            server.Send("{\"type\":\"welcome\"}");
+            await ReadAsync(2, 2);
+            server.Send(Signal("toaba.mailbox.changed"));
+            await ReadAsync(3, 2);
+            server.Send(Signal("toaba.status.changed"));
+            await ReadAsync(3, 3);
+            await Expect.Until(() => !client.Status.Syncing);
+
+            for (var at = 0; at < 400; at += 20)
+            {
+                realtime += 20;
+                server.Send(LiveMessage.Ping);
+                var pongs = server.Received.Count;
+                await Expect.Until(() => server.Received.Count > pongs);
+                foreground.Lifecycle.Update();
+            }
+            Assert.That(Requests("/status"), Is.EqualTo(3));
+        }
+
+        [Test]
         public async Task Signing_out_closes_the_connection_and_the_next_player_gets_their_own()
         {
             await ConnectedAsync();
@@ -236,11 +315,11 @@ namespace Toaba.Tests
         }
 
         [Test]
-        public async Task Switched_off_live_updates_open_nothing_and_are_asked_for_again()
+        public async Task A_refused_ticket_is_asked_for_again()
         {
             live.Follow(Changed, ReadAsync);
             var on = ticket;
-            ticket = TestServer.Response.Text(400, "{\"error\":\"live_updates_off\"}");
+            ticket = TestServer.Response.Text(503, "{\"error\":\"service_unavailable\"}");
             await players.SignInAnonymouslyAsync();
             live.Poll();
             await Expect.Until(() => Tickets == 1);

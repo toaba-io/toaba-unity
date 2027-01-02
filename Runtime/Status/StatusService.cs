@@ -16,10 +16,13 @@ namespace Toaba
         readonly string path;
         readonly ApiClient api;
         readonly string gameVersion;
+        readonly Func<bool> connected;
+        readonly System.Random random = new System.Random();
         readonly SharedTask syncing;
         double due;
         int misses; // syncs in a row that left the clock unsynced
         int syncs;
+        bool current; // whether the last sync succeeded
 
         /// <summary>
         /// Whether maintenance is on in the dashboard; the game decides what to do. False until the first sync.
@@ -50,11 +53,13 @@ namespace Toaba
             ApiClient api,
             Func<DateTimeOffset> device = null,
             string gameVersion = null,
-            AppLifecycle lifecycle = null)
+            AppLifecycle lifecycle = null,
+            Func<bool> connected = null)
         {
             path = $"/v1/apps/{Uri.EscapeDataString(appId)}/status";
             this.api = api;
             this.gameVersion = gameVersion ?? Application.version;
+            this.connected = connected ?? (() => false);
             syncing = new SharedTask(SyncOnceAsync);
             Clock = new ClockService(this, api, device);
             if (lifecycle != null)
@@ -67,23 +72,33 @@ namespace Toaba
 
         internal async Awaitable SyncAsync(CancellationToken cancellation) => await syncing.RunAsync(cancellation);
 
-        // A sync in progress may have measured the suspension, so start a new one.
+        // A sync in progress can be from before the change, or have measured a suspension.
+        internal Task SyncAgainAsync()
+        {
+            syncing.Forget();
+            return syncing.RunAsync();
+        }
+
         internal void Resume()
         {
             Clock.Resume();
-            syncing.Forget();
-            SyncInBackground();
+            SharedTask.RunInBackground(SyncAgainAsync);
         }
 
+        // While connected, Toaba says when the status changes.
         internal void Poll(bool foreground)
         {
-            if (foreground && !Syncing && api.Realtime >= due)
+            // Games that lose their connection together then ask at different moments.
+            if (current && connected())
+                due = api.Realtime + RefreshSeconds * random.NextDouble();
+            else if (foreground && !Syncing && api.Realtime >= due)
                 SyncInBackground();
         }
 
         async Task SyncOnceAsync()
         {
             var sync = ++syncs;
+            current = false;
             try
             {
                 var response = await api.SendAsync("GET", path);
@@ -101,6 +116,7 @@ namespace Toaba
                 MinVersion = Field<string>(status, "min_version", null);
                 UpdateRequired = GameVersion.IsBelow(gameVersion, MinVersion);
                 Clock.Set(serverTime, response.Sent, response.Received);
+                current = true;
                 if (InMaintenance != wasInMaintenance)
                     Events.Raise(MaintenanceChanged, InMaintenance);
                 if (UpdateRequired != wasUpdateRequired)
