@@ -402,6 +402,13 @@ namespace Toaba
                 RefreshInBackground(current);
         }
 
+        /// <summary>Asks Toaba in the background whether the session still holds, and signs the player out if not.</summary>
+        internal void CheckSession()
+        {
+            if (session is { } current)
+                RefreshInBackground(current);
+        }
+
         Task<Session> RefreshInBackground(Session current)
         {
             var refresh = RefreshAsync(current);

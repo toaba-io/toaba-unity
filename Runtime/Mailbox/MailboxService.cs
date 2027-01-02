@@ -53,13 +53,7 @@ namespace Toaba
             if (lifecycle == null)
                 return;
             lifecycle.Updated += Poll;
-            lifecycle.Resumed += () =>
-            {
-                if (IsLoaded)
-                    SharedTask.RunInBackground(ReadAgainAsync);
-                else if (following && players.IsSignedIn)
-                    LoadInBackground();
-            };
+            lifecycle.Resumed += () => SharedTask.RunInBackground(ReadAgainAsync);
         }
 
         /// <summary>
@@ -95,13 +89,16 @@ namespace Toaba
                 await ChangeAsync("DELETE", "", new MailChange(mail.Id, null), cancellation);
         }
 
-        /// <summary>Reads the mail after a load or read in progress, which may be from before a change.</summary>
+        /// <summary>
+        /// Reads the mail after a load or read in progress, which may be from before a change. Loads it if that failed before.
+        /// </summary>
         internal async Task ReadAgainAsync()
         {
             outdated = true;
-            if (loading.Running)
+            var loaded = IsLoaded || loading.Running;
+            if (loaded || following && players.IsSignedIn)
                 await loading.RunAsync();
-            if (IsLoaded)
+            if (loaded && IsLoaded)
                 await reading.RunAsync();
         }
 

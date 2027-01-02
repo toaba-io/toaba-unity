@@ -17,6 +17,7 @@ namespace Toaba
         readonly SavedValues savedValues;
         readonly AppLifecycle lifecycle;
         readonly Retries retries;
+        readonly LiveUpdates live;
         StatusService status;
         ContentService content;
         GameDataService gameData;
@@ -77,8 +78,12 @@ namespace Toaba
 
         internal MailboxService Mailbox
         {
-            get => mailbox ??= new MailboxService(Players, Clock, lifecycle);
-            set => mailbox = value;
+            get => mailbox ?? (Mailbox = new MailboxService(Players, Clock, lifecycle));
+            set
+            {
+                mailbox = value;
+                live?.Follow("toaba.mailbox.changed", mailbox.ReadAgainAsync);
+            }
         }
 
         /// <summary>A client for the app with this ID, using its publishable key from the dashboard.</summary>
@@ -95,6 +100,7 @@ namespace Toaba
             lifecycle = Application.isPlaying ? AppLifecycle.Create() : null;
             Players = new PlayersService(api.WithHeaders(ClientContext.Headers()), savedValues, browser, lifecycle);
             retries = new Retries(api, Players, lifecycle);
+            live = lifecycle == null ? null : new LiveUpdates(Players, api, () => status?.Clock, lifecycle);
         }
 
         internal static ToabaClient Shared

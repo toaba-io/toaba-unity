@@ -15,6 +15,8 @@ namespace Toaba
 
         public event Action Updated;
 
+        public event Action Destroyed;
+
         public static AppLifecycle Create()
         {
             var host = new GameObject("Toaba") { hideFlags = HideFlags.HideInHierarchy };
@@ -23,6 +25,8 @@ namespace Toaba
         }
 
         void Update() => Updated?.Invoke();
+
+        void OnDestroy() => Destroyed?.Invoke();
 
         void OnApplicationPause(bool paused) => Changed(!paused);
 

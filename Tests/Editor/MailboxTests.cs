@@ -439,5 +439,19 @@ namespace Toaba.Tests
             await players.SignInAnonymouslyAsync();
             await Mailbox.LoadAsync();
         }
+
+        [Test]
+        public async Task Reading_again_loads_mail_whose_first_load_failed()
+        {
+            await players.SignInAnonymouslyAsync();
+            failing = true;
+            await Expect.Throws<ToabaException>(async () => await mailbox.LoadAsync());
+            await Expect.Throws<ToabaException>(async () => await mailbox.ReadAgainAsync());
+
+            failing = false;
+            await mailbox.ReadAgainAsync();
+
+            Assert.That(mailbox.IsLoaded, Is.True);
+        }
     }
 }

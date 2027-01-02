@@ -149,6 +149,9 @@ namespace Toaba.Tests
         /// <summary>Answers requests for the player's mail.</summary>
         public Func<TestServer.Request, TestServer.Response> Mails = _ => TestServer.Response.NotFound();
 
+        /// <summary>Answers requests for a ticket to connect with.</summary>
+        public Func<TestServer.Response> Tickets = TestServer.Response.NotFound;
+
         /// <summary>Runs once, after the next bookmark is answered.</summary>
         public Action AfterBookmark;
 
@@ -331,6 +334,8 @@ namespace Toaba.Tests
                 return TestServer.Response.Text(200, Json.Serialize(new { Data = new { Id = "order_1", State = OrderState, Gives = new[] { new { Collectible = 2, Quantity = 5 } } } }));
             if (path == OffersPath + "/orders")
                 return Orders(request);
+            if (path == LiveUpdates.TicketsPath)
+                return Tickets();
             if (path.StartsWith(MailsPath))
                 return Mails(request);
             if (path == OffersPath)

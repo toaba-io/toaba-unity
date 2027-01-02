@@ -20,11 +20,13 @@ namespace Toaba
             Add(headers, "x-toaba-device", SystemInfo.deviceModel);
             Add(headers, "x-toaba-manufacturer", manufacturer);
             Add(headers, "x-toaba-build", Application.version);
-            Add(headers, "x-toaba-sdk", Sdk.Name + "/" + Sdk.Version);
+            Add(headers, "x-toaba-sdk", Sdk.Label);
             Add(headers, "x-toaba-locale", Locale());
             Add(headers, "x-toaba-install-id", InstallId());
             return headers;
         }
+
+        public static string PlatformName() => Platform().Item1;
 
         static (string, string) Platform() => Application.platform switch
         {
