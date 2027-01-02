@@ -286,7 +286,8 @@ namespace Toaba.Http
                 web.SetRequestHeader("apikey", apiKey);
             if (download == null)
                 web.SetRequestHeader("Accept", "application/json");
-            if (content != null)
+            // Unity names a type of its own for a POST without a body, which Toaba refuses.
+            if (content != null || (method == "POST" && contentType != null))
                 web.SetRequestHeader("Content-Type", contentType);
             if (accessToken != null)
                 web.SetRequestHeader("Authorization", "Bearer " + accessToken);

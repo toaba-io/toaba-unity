@@ -6,8 +6,8 @@ namespace Toaba
 {
     /// <summary>
     /// One Toaba app. The static classes use the app set in Project Settings → Toaba. Create a client for another
-    /// app's Players, Functions, Status, Clock and Content; game data, player state and offers are only for the app in
-    /// the settings.
+    /// app's Players, Functions, Status, Clock and Content; game data, player state, offers and mail are only for the
+    /// app in the settings.
     /// </summary>
     public sealed class ToabaClient
     {
@@ -23,6 +23,7 @@ namespace Toaba
         FunctionsService functions;
         StateService state;
         OffersService offers;
+        MailboxService mailbox;
 
         /// <summary>The ID of the client's app.</summary>
         public string AppId { get; }
@@ -72,6 +73,12 @@ namespace Toaba
         {
             get => offers ??= new OffersService(Players, Clock, GameData, State, retries, savedValues, Application.OpenURL, lifecycle);
             set => offers = value;
+        }
+
+        internal MailboxService Mailbox
+        {
+            get => mailbox ??= new MailboxService(Players, Clock, lifecycle);
+            set => mailbox = value;
         }
 
         /// <summary>A client for the app with this ID, using its publishable key from the dashboard.</summary>

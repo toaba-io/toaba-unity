@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -271,6 +273,22 @@ namespace Toaba
                 var next = session?.PlayerId != used.PlayerId ? throw NoPlayer() : session != used ? session : await RefreshAsync(used);
                 return await api.SendAsync(method, path, body, next.AccessToken, cancellation, extra: extra);
             }
+        }
+
+        /// <summary>Reads every page of a list. Leaves out parameters with an empty value.</summary>
+        internal async Task<List<T>> ListAsync<T>(string path, params (string Name, string Value)[] query)
+        {
+            var rows = new List<T>();
+            var token = "";
+            do
+            {
+                var sent = query.Append(("page_token", token)).Where(parameter => parameter.Item2 != "");
+                var page = (await SendAuthorizedAsync(
+                    "GET", $"{path}?{ApiClient.QueryString(sent)}", null, CancellationToken.None)).Body<Page<T>>();
+                rows.AddRange(page.Data);
+                token = page.NextPageToken ?? "";
+            } while (token != "");
+            return rows;
         }
 
         internal async Awaitable<string> SignedInPlayerAsync()

@@ -197,24 +197,11 @@ namespace Toaba
 
         async Task<List<T>> ListAsync<T>(string list, long after, string[] lists)
         {
-            var rows = new List<T>();
             if (lists?.Contains(list) == false)
-                return rows;
-            var token = "";
-            do
-            {
-                var query = new[]
-                {
-                    ("page_size", PageSize),
-                    ("filter", after > 0 ? "state_revision > " + after.ToString(CultureInfo.InvariantCulture) : ""),
-                    ("page_token", token),
-                }.Where(parameter => parameter.Item2 != "");
-                var page = (await players.SendAuthorizedAsync(
-                    "GET", $"{Path}/{list}?{ApiClient.QueryString(query)}", null, CancellationToken.None)).Body<Page<T>>();
-                rows.AddRange(page.Data);
-                token = page.NextPageToken ?? "";
-            } while (token != "");
-            return rows;
+                return new List<T>();
+            return await players.ListAsync<T>(
+                $"{Path}/{list}", ("page_size", PageSize),
+                ("filter", after > 0 ? "state_revision > " + after.ToString(CultureInfo.InvariantCulture) : ""));
         }
     }
 
@@ -257,12 +244,5 @@ namespace Toaba
         public JObject Data;
         public DateTimeOffset? CreateTime;
         public DateTimeOffset? UpdateTime;
-    }
-
-    [Preserve]
-    internal sealed class Page<T>
-    {
-        public T[] Data = Array.Empty<T>();
-        public string NextPageToken;
     }
 }

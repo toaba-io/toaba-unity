@@ -153,6 +153,9 @@ namespace Toaba
         /// <summary>The player's state was read before <see cref="State.LoadAsync"/> completed.</summary>
         public const string StateNotLoaded = "state_not_loaded";
 
+        /// <summary>The player's mail was read before <see cref="Mailbox.LoadAsync"/> completed.</summary>
+        public const string MailboxNotLoaded = "mailbox_not_loaded";
+
         /// <summary>The call needs a signed-in player, and no player is signed in.</summary>
         public const string NotSignedIn = "not_signed_in";
 

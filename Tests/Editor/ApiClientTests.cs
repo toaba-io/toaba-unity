@@ -50,6 +50,17 @@ namespace Toaba.Tests
         }
 
         [Test]
+        public async Task A_post_without_a_body_is_still_json()
+        {
+            server.Answer(200, "{\"data\":{}}");
+
+            await api.SendAsync("POST", "/x");
+
+            Assert.That(server.Requests[0].Headers["Content-Type"], Is.EqualTo("application/json"));
+            Assert.That(server.Requests[0].Body, Is.Empty);
+        }
+
+        [Test]
         public async Task An_error_response_becomes_a_ToabaException()
         {
             server.Answer(

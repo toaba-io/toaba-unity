@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0
+
+- `Mailbox`: the player's mail, such as news and gifts.
+- `Mailbox.Arrived`: raised for each mail that arrives while the game runs.
+- `Mailbox.MarkReadAsync` and `Mailbox.DeleteAsync`: show right away, and go back if the call fails.
+
 ## 0.14.0
 
 - `Offers.BuyAsync` buys offers for real money, on a page in the browser.

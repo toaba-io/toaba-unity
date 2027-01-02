@@ -18,6 +18,7 @@ namespace Toaba.Tests
         public const string DeployTime = "2026-11-15T10:42:07.120000Z";
         public const string StatePath = "/v1/state/players/me";
         public const string OffersPath = "/v1/offers/players/me";
+        public const string MailsPath = "/v1/mailbox/players/me/mails";
 
         public GameDataBackend() => GameDefinitions.GameDataSchema_.Register_(definitionsSha256: Definitions);
 
@@ -69,7 +70,7 @@ namespace Toaba.Tests
         public List<(long Template, string Key, Dictionary<string, object> Data, long Revision, string CreateTime, string UpdateTime)> Records { get; } =
             new List<(long, string, Dictionary<string, object>, long, string, string)>();
 
-        const int StatePageRows = 2;
+        const int PageRows = 2;
 
         /// <summary>The list, collectibles, counters or records, that answers 503, or null for none.</summary>
         public string FailingList;
@@ -144,6 +145,9 @@ namespace Toaba.Tests
 
         /// <summary>Answers orders.</summary>
         public Func<TestServer.Request, TestServer.Response> Orders = _ => TestServer.Response.Text(400, "{\"error\":\"offer_not_live\"}");
+
+        /// <summary>Answers requests for the player's mail.</summary>
+        public Func<TestServer.Request, TestServer.Response> Mails = _ => TestServer.Response.NotFound();
 
         /// <summary>Runs once, after the next bookmark is answered.</summary>
         public Action AfterBookmark;
@@ -282,13 +286,18 @@ namespace Toaba.Tests
                 return TestServer.Response.Text(200, "");
             var query = ApiClient.ParseQuery(request.Target);
             var after = query["filter"] is { } filter ? long.Parse(filter.Substring("state_revision > ".Length)) : 0;
-            var start = int.Parse(query["page_token"] ?? "0");
-            var listed = rows.Where(row => row.Revision > after).Select(row => row.Row).ToList();
-            var end = Math.Min(start + StatePageRows, listed.Count);
+            return Page(request, rows.Where(row => row.Revision > after).Select(row => row.Row).ToList());
+        }
+
+        /// <summary>The page of the rows the request asks for.</summary>
+        public static TestServer.Response Page(TestServer.Request request, IReadOnlyCollection<object> rows)
+        {
+            var start = int.Parse(ApiClient.ParseQuery(request.Target)["page_token"] ?? "0");
+            var end = Math.Min(start + PageRows, rows.Count);
             return TestServer.Response.Text(200, Json.Serialize(new
             {
-                Data = listed.Skip(start).Take(end - start),
-                NextPageToken = end < listed.Count ? end.ToString() : "",
+                Data = rows.Skip(start).Take(end - start),
+                NextPageToken = end < rows.Count ? end.ToString() : "",
             }));
         }
 
@@ -322,6 +331,8 @@ namespace Toaba.Tests
                 return TestServer.Response.Text(200, Json.Serialize(new { Data = new { Id = "order_1", State = OrderState, Gives = new[] { new { Collectible = 2, Quantity = 5 } } } }));
             if (path == OffersPath + "/orders")
                 return Orders(request);
+            if (path.StartsWith(MailsPath))
+                return Mails(request);
             if (path == OffersPath)
             {
                 if (PurchaseCounts == null)
